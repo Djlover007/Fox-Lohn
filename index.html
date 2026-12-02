@@ -304,10 +304,14 @@ function pdfLib(){
   return pdfReady;
 }
 function b64bytes(b){var s=atob(b),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u;}
-async function openDoc(e){
+var pdfPass='';
+async function loadPdfPass(){if(!L)return;try{pdfPass=(await L.getPdfPass()).pass||'';}catch(e){}}
+function isPwErr(x){return x&&(x.name==='PasswordException'||/password/i.test(String(x.message||'')));}
+async function openDoc(e,pw){
   var lib=await pdfLib();
   var r=await L.readFile({path:e.path});
-  return lib.getDocument({data:b64bytes(r.data),isEvalSupported:false}).promise;
+  var o={data:b64bytes(r.data),isEvalSupported:false};if(pw||pdfPass)o.password=pw||pdfPass;
+  return lib.getDocument(o).promise;
 }
 // Text der Seiten zeilenweise (nach Höhe gruppiert)
 async function docLines(doc){
@@ -381,7 +385,8 @@ async function analyze(e,force){
     var r=parseSlip(lines,e.name);
     if(force||!e.edited){e.kind=r.kind;if(r.m)e.m=r.m;if(r.y)e.y=r.y;if(r.netto!=null)e.netto=r.netto;if(r.brutto!=null)e.brutto=r.brutto;e.auto=true;}
     e.scanned=true;
-  }catch(x){e.scanned=true;e.err=errText(x).slice(0,120);}
+    e.locked=false;
+  }catch(x){if(isPwErr(x)){e.locked=true;e.scanned=false;}else{e.scanned=true;e.err=errText(x).slice(0,120);}}
   sortArch();saveArch();
 }
 
@@ -420,6 +425,7 @@ function render(){if(tab==='arch')renderArch();else if(tab==='year')renderYear()
 
 function itemHtml(e){
   var sub=[];
+  if(e.locked)sub.push('Kennwort nötig');
   if(e.kind==='slip'&&!(e.m&&e.y))sub.push('Monat fehlt');
   else sub.push(kindName(e.kind));
   if(e.brutto!=null&&e.kind==='slip')sub.push('Brutto '+eur(e.brutto));
@@ -506,8 +512,29 @@ async function view(id,noAdobe){
   if(!e.pdf){$('#vpages').innerHTML='<div class="vmsg">Das ist keine PDF. Tippe auf „Öffnen mit“, um sie mit einer anderen App anzusehen.</div>';return;}
   $('#vpages').innerHTML='<div class="vmsg"><span class="spin"></span> Lade …</div>';
   try{if(vDoc){vDoc.destroy();vDoc=null;}vDoc=await openDoc(e);await drawPages();}
-  catch(x){$('#vpages').innerHTML='<div class="vmsg">Die PDF lässt sich hier nicht anzeigen.<br><small>'+esc(errText(x))+'</small><br><br>Tippe auf „Öffnen mit“.</div>';}
+  catch(x){if(isPwErr(x)){pwPrompt(e,/incorrect|falsch|2/i.test(String(x.code||x.message||''))&&!!pdfPass);return;}$('#vpages').innerHTML='<div class="vmsg">Die PDF lässt sich hier nicht anzeigen.<br><small>'+esc(errText(x))+'</small><br><br>Tippe auf „Öffnen mit“.</div>';}
 }
+function pwPrompt(e,wrong){
+  $('#vpages').innerHTML='<div class="box" style="max-width:420px;width:100%;margin-top:30px"><b>Diese PDF ist mit einem Kennwort geschützt</b>'+
+    '<small class="hint">'+(wrong?'Das gespeicherte Kennwort passt nicht. ':'')+'Trag das Kennwort ein, das dir das Lohnportal bzw. die Firma für die Abrechnungen gegeben hat.</small>'+
+    '<input type="password" id="vpw" autocomplete="off" placeholder="PDF-Kennwort">'+
+    '<label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="vpwsave" checked style="width:20px;height:20px;flex:none;accent-color:var(--accent)"><span>Kennwort merken (verschlüsselt auf dem Handy)</span></label>'+
+    '<button class="btn pri wide" data-act="vpw" data-id="'+e.id+'">Öffnen</button></div>';
+  setTimeout(function(){var i=$('#vpw');if(i)i.focus();},300);
+}
+async function tryPw(e,pw,keep){
+  $('#vpages').innerHTML='<div class="vmsg"><span class="spin"></span> Öffne …</div>';
+  try{
+    if(vDoc){vDoc.destroy();vDoc=null;}
+    vDoc=await openDoc(e,pw);
+    if(keep&&L){try{await L.savePdfPass({pass:pw});pdfPass=pw;toast('Kennwort gespeichert.');}catch(x){toast(errText(x).slice(0,120));}}
+    else if(!pdfPass)pdfPass=pw;
+    await drawPages();
+    await rescanLocked();
+    if(vCur){$('#vtitle').textContent=title(vCur);$('#vsub').textContent=(vCur.kind==='slip'&&vCur.netto!=null?['Netto '+eur(vCur.netto),vCur.brutto!=null?'Brutto '+eur(vCur.brutto):'']:[vCur.name]).filter(Boolean).join(' · ');}
+  }catch(x){if(isPwErr(x)){pwPrompt(e,false);toast('Das Kennwort stimmt nicht.');}else $('#vpages').innerHTML='<div class="vmsg">Die PDF lässt sich nicht öffnen.<br><small>'+esc(errText(x))+'</small></div>';}
+}
+async function rescanLocked(){var t=arch.filter(function(x){return x.locked;});for(var i=0;i<t.length;i++)await analyze(t[i],!t[i].edited);if(t.length)render();}
 async function drawPages(){
   if(!vDoc)return;var tok=++vTok,box=$('#vpages');
   var w=Math.max(260,box.clientWidth-24)*vZoom,dpr=Math.min(window.devicePixelRatio||1,3);
@@ -580,6 +607,7 @@ async function settingsSheet(){
     '<div class="row"><button class="btn sm pri" data-act="psave">Übernehmen</button>'+(set.url!==DEF_URL?'<button class="btn sm" data-act="pdef">Standard</button>':'')+'</div></div>'+
     '<div class="srow"><b>Anmeldedaten fürs Portal</b><small>'+(login.hasPass?'Gespeichert'+(login.user?' für <b>'+esc(login.user)+'</b>':'')+'. Fox Lohn trägt sie im Portal ein'+(login.auto?' und meldet dich automatisch an.':'.'):'Noch nicht gespeichert. Dann trägt Fox Lohn sie im Portal ein und meldet dich automatisch an.')+'</small>'+
     '<button class="btn sm'+(login.hasPass?'':' pri')+'" data-act="loginform">'+(login.hasPass?'Ändern':'Eintragen')+'</button></div>'+
+    '<div class="srow line"><div><b>PDF-Kennwort</b><br><small>'+(pdfPass?'Gespeichert – geschützte Abrechnungen gehen direkt auf':'Für kennwortgeschützte Abrechnungen')+'</small></div><button class="btn sm'+(pdfPass?'':' pri')+'" data-act="pdfpw">'+(pdfPass?'Ändern':'Eintragen')+'</button></div>'+
     swRow('adobe','In Adobe Acrobat öffnen','Abrechnungen beim Antippen direkt im Adobe Acrobat Reader öffnen')+
     swRow('autoOpen','Neue Abrechnung sofort öffnen','Nach dem Laden im Portal gleich in Adobe Acrobat anzeigen')+
     swRow('copyDl','Kopie in Downloads','Jede neue Abrechnung zusätzlich unter Download › Fox Lohn ablegen')+
@@ -659,6 +687,7 @@ document.addEventListener('click',async function(ev){
     case 'import':importPdf();break;
     case 'view':closeSheet(true);if(e)view(e.id);break;
     case 'vclose':closeViewer();break;
+    case 'vpw':if(e){var pv=String($('#vpw').value||'');if(!pv){toast('Bitte das Kennwort eintragen.');break;}tryPw(e,pv,$('#vpwsave').checked);}break;
     case 'zoom':{vZoom=Math.max(.6,Math.min(3,vZoom*(b.dataset.z==='1'?1.35:1/1.35)));drawPages();break;}
     case 'vedit':if(vCur)editSheet(vCur);break;
     case 'vshare':if(vCur&&L){extOut=true;try{await L.share({path:vCur.path,title:title(vCur)});}catch(x){toast('Teilen nicht möglich.');}setTimeout(function(){extOut=false;},3000);}break;
@@ -690,6 +719,11 @@ document.addEventListener('click',async function(ev){
       break;
     }
     case 'logindel':if(confirm('Gespeicherte Anmeldedaten löschen?')){try{await L.clearLogin();await loadLogin();toast('Anmeldedaten gelöscht.');settingsSheet();}catch(x){}}break;
+    case 'pdfpw':{
+      openSheet('<h3>PDF-Kennwort</h3><div class="srow"><input type="password" id="ppw" autocomplete="off" placeholder="Kennwort der Abrechnungen"><small>Wird verschlüsselt nur auf diesem Handy gespeichert. Leer lassen und speichern löscht es.</small></div>'+
+        '<button class="btn pri wide" data-act="pdfpwsave">'+ic('check')+'Speichern</button><button class="btn wide" data-act="close">Abbrechen</button>');break;
+    }
+    case 'pdfpwsave':{if(!L)break;var np=String($('#ppw').value||'');try{await L.savePdfPass({pass:np});pdfPass=np;toast(np?'Kennwort gespeichert.':'Kennwort gelöscht.');settingsSheet();rescanLocked();}catch(x){toast(errText(x).slice(0,120));}break;}
     case 'logout':if(L){try{await L.clearSession();toast('Im Portal abgemeldet.');}catch(x){toast('Abmelden fehlgeschlagen.');}}break;
     case 'wipe':{
       if(!confirm('Wirklich alle '+arch.length+' Dateien aus Fox Lohn löschen? Kopien in Downloads bleiben erhalten.'))break;
@@ -701,7 +735,7 @@ document.addEventListener('click',async function(ev){
     case 'updgo':doUpdate();break;
   }
 });
-document.addEventListener('keydown',function(ev){if(ev.key==='Escape'){if($('#viewer').classList.contains('open'))closeViewer();else closeSheet();}});
+document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target.id==='vpw'){ev.preventDefault();var bb=$('[data-act=vpw]');if(bb)bb.click();return;}if(ev.key==='Escape'){if($('#viewer').classList.contains('open'))closeViewer();else closeSheet();}});
 
 /* ================= App-Update über GitHub ================= */
 async function checkUpdate(manual){
@@ -752,11 +786,12 @@ async function doUpdate(){
 setTimeout(function(){$('#splash').classList.add('hide');},900);
 if(L){
   syncNative();
+  loadPdfPass();
   try{L.addListener('saved',onSaved);}catch(x){}
   if(set.lock)showLock();
   reconcile();
   // Dateien, deren Inhalt noch nie gelesen wurde (z. B. App war zu), nachholen
-  setTimeout(async function(){var todo=arch.filter(function(e){return e.pdf&&!e.scanned;});for(var i=0;i<todo.length;i++)await analyze(todo[i]);if(todo.length)render();},2500);
+  setTimeout(async function(){await loadPdfPass();var todo=arch.filter(function(e){return e.pdf&&!e.scanned;});for(var i=0;i<todo.length;i++)await analyze(todo[i]);if(todo.length)render();},2500);
 }
 if(isNative()&&set.autoUpd){
   var lastU=0;try{lastU=Number(localStorage.getItem('lo-upd-t')||0);}catch(e){}

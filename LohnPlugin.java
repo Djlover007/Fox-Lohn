@@ -1081,8 +1081,34 @@ public class LohnPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void savePdfPass(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 23) {
+            call.reject("Dein Android ist zu alt für sicheres Speichern");
+            return;
+        }
+        try {
+            String pw = call.getString("pass", "");
+            if (pw == null || pw.isEmpty()) {
+                prefs().edit().remove("pp").apply();
+            } else {
+                prefs().edit().putString("pp", enc(pw)).apply();
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Speichern fehlgeschlagen: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void getPdfPass(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("pass", dec(prefs().getString("pp", null)));
+        call.resolve(o);
+    }
+
+    @PluginMethod
     public void clearLogin(PluginCall call) {
-        prefs().edit().clear().apply();
+        prefs().edit().remove("u").remove("p").remove("auto").apply();
         call.resolve();
     }
 
