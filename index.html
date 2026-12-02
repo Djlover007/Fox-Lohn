@@ -155,7 +155,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .kpi small{display:block;color:var(--muted);font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
 .kpi b{display:block;font:800 22px/1.2 var(--font-display);margin-top:4px;letter-spacing:-.01em}
 .bars{display:flex;flex-direction:column;gap:7px}
-.bar{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;font-size:14px;border:0;background:none;padding:2px 0;text-align:left;width:100%}
+.bar{display:grid;grid-template-columns:44px 1fr auto;line-height:1.15;gap:10px;align-items:center;font-size:14px;border:0;background:none;padding:2px 0;text-align:left;width:100%}
 .bar span{color:var(--muted);font-weight:700}
 .bar .tr{height:22px;border-radius:7px;background:var(--surface2);overflow:hidden}
 .bar .tr i{display:block;height:100%;background:var(--accent);border-radius:7px}
@@ -514,6 +514,15 @@ function renderArch(){
   }
   $('#main').innerHTML=h+'</div>';
 }
+function yearMap(s,y){var m={};s.forEach(function(e){if(e.y===y&&!m[e.m])m[e.m]=e;});return m;}
+function ystats(bym){var r={n:0,b:0,nn:0,nb:0,max:0,best:null};Object.keys(bym).forEach(function(k){var e=bym[k];if(e.netto!=null){r.n+=e.netto;r.nn++;if(!r.best||e.netto>r.best.netto)r.best=e;r.max=Math.max(r.max,e.netto);}if(e.brutto!=null){r.b+=e.brutto;r.nb++;}});return r;}
+function dtag(d,base,small){
+  if(d==null||isNaN(d))return '';
+  var pc=base?Math.round(d/Math.abs(base)*1000)/10:null;
+  var cls=Math.abs(d)<0.005?'':(d>0?'up':'down');
+  var txt=(Math.abs(d)<0.005?'gleich':(d>0?'+':'−')+eur(Math.abs(d)))+(pc!=null&&Math.abs(d)>=0.005?' ('+(d>0?'+':'−')+String(Math.abs(pc)).replace('.',',')+' %)':'');
+  return '<span class="tag '+cls+'"'+(small?' style="font-size:12px;padding:2px 8px"':'')+'>'+(cls==='up'?'▲ ':cls==='down'?'▼ ':'')+txt+'</span>';
+}
 function renderYear(){
   var s=slips(),years={};s.forEach(function(e){years[e.y]=1;});
   var ys=Object.keys(years).map(Number).sort(function(a,b){return b-a;});
@@ -521,20 +530,51 @@ function renderYear(){
   if(!ys.length){$('#main').innerHTML=h+'<div class="empty"><svg viewBox="0 0 112 108"><use href="#fox"/></svg><b>Noch keine Zahlen</b><span>Sobald Abrechnungen mit Monat im Archiv sind, siehst du hier dein Jahr auf einen Blick.</span></div></div>';return;}
   if(ys.indexOf(yearSel)<0)yearSel=ys[0];
   h+='<div class="chips scroll">'+ys.map(function(y){return '<button class="chip" data-act="ysel" data-y="'+y+'" aria-pressed="'+(y===yearSel)+'">'+y+'</button>';}).join('')+'</div>';
-  var ins=s.filter(function(e){return e.y===yearSel;}),bym={};
-  ins.forEach(function(e){if(!bym[e.m])bym[e.m]=e;});
-  var ms=Object.keys(bym).map(Number),sumN=0,sumB=0,nN=0,nB=0,max=0;
-  ms.forEach(function(m){var e=bym[m];if(e.netto!=null){sumN+=e.netto;nN++;max=Math.max(max,e.netto);}if(e.brutto!=null){sumB+=e.brutto;nB++;}});
+  var bym=yearMap(s,yearSel),st=ystats(bym),ms=Object.keys(bym).map(Number);
+  var py=yearSel-1,pm=years[py]?yearMap(s,py):null,ps=pm?ystats(pm):null;
+  // gleiche Monate in beiden Jahren (fairer Vergleich, wenn ein Jahr noch nicht voll ist)
+  var same=[],sn=0,psn=0,sb=0,psb=0,nbB=0;
+  if(pm)for(var m0=1;m0<=12;m0++){var a=bym[m0],b=pm[m0];if(a&&b&&a.netto!=null&&b.netto!=null){same.push(m0);sn+=a.netto;psn+=b.netto;if(a.brutto!=null&&b.brutto!=null){sb+=a.brutto;psb+=b.brutto;nbB++;}}}
   var lstb=arch.filter(function(e){return e.kind==='lstb'&&e.y===yearSel;})[0];
-  h+='<div class="kpis"><div class="kpi"><small>Netto gesamt</small><b>'+eur(sumN)+'</b></div><div class="kpi"><small>Brutto gesamt</small><b>'+(nB?eur(sumB):'–')+'</b></div>'+
-    '<div class="kpi"><small>Ø Netto</small><b>'+(nN?eur(sumN/nN):'–')+'</b></div><div class="kpi"><small>Monate</small><b>'+ms.length+' von 12</b></div></div>';
-  h+='<div class="box"><b>Netto pro Monat</b><div class="bars">';
+  var avg=st.nn?st.n/st.nn:null,pavg=ps&&ps.nn?ps.n/ps.nn:null;
+  h+='<div class="kpis"><div class="kpi"><small>Netto gesamt</small><b>'+eur(st.n)+'</b></div><div class="kpi"><small>Brutto gesamt</small><b>'+(st.nb?eur(st.b):'–')+'</b></div>'+
+    '<div class="kpi"><small>Ø Netto</small><b>'+(avg!=null?eur(avg):'–')+'</b>'+(avg!=null&&pavg!=null?dtag(avg-pavg,pavg,true):'')+'</div><div class="kpi"><small>Monate</small><b>'+ms.length+' von 12</b></div></div>';
+  if(pm){
+    var full=same.length===12;
+    h+='<div class="box"><b>'+yearSel+' im Vergleich zu '+py+'</b>';
+    if(same.length){
+      var dn=sn-psn;
+      h+='<div class="srow" style="background:var(--surface2)"><small>'+(full?'Ganzes Jahr':'Gleiche Monate ('+same.map(function(m){return MONK[m-1];}).join(', ')+')')+'</small>'+
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Netto <b>'+eur(sn)+'</b> <small>statt '+eur(psn)+'</small></span>'+dtag(dn,psn)+'</div>'+
+        (nbB?'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Brutto <b>'+eur(sb)+'</b> <small>statt '+eur(psb)+'</small></span>'+dtag(sb-psb,psb)+'</div>':'')+
+        '<b style="font-size:15px;color:'+(dn>=0?'var(--good)':'var(--bad)')+'">'+(Math.abs(dn)<0.005?'Genau gleich viel wie im Vorjahr.':(dn>0?'Du hast '+eur(dn)+' mehr netto bekommen.':'Du hast '+eur(-dn)+' weniger netto bekommen.'))+'</b></div>';
+    }else h+='<small class="hint">Für einen Vergleich fehlen Monate, die es in beiden Jahren gibt.</small>';
+    if(avg!=null&&pavg!=null)h+='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Ø Netto pro Monat: <b>'+eur(avg)+'</b> <small>('+py+': '+eur(pavg)+')</small></span>'+dtag(avg-pavg,pavg)+'</div>';
+    if(st.best&&ps.best)h+='<small class="hint">Bester Monat: '+MON[st.best.m-1]+' mit '+eur(st.best.netto)+' · '+py+': '+MON[ps.best.m-1]+' mit '+eur(ps.best.netto)+'</small>';
+    h+='</div>';
+  }
+  var max=Math.max(st.max,ps?ps.max:0);
+  h+='<div class="box"><b>Netto pro Monat</b>'+(pm?'<small class="hint"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--accent)"></span> '+yearSel+' &nbsp; <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--muted);opacity:.45"></span> '+py+'</small>':'')+'<div class="bars">';
   for(var m=1;m<=12;m++){
-    var e=bym[m];
-    if(e)h+='<button class="bar" data-act="view" data-id="'+e.id+'"><span>'+MONK[m-1]+'</span><div class="tr"><i style="width:'+(e.netto!=null&&max?Math.max(4,Math.round(e.netto/max*100)):0)+'%"></i></div><em>'+(e.netto!=null?eur(e.netto):'prüfen')+'</em></button>';
-    else h+='<div class="bar none"><span>'+MONK[m-1]+'</span><div class="tr"></div><em>fehlt</em></div>';
+    var e=bym[m],pe=pm?pm[m]:null;
+    var w=e&&e.netto!=null&&max?Math.max(3,Math.round(e.netto/max*100)):0,pw=pe&&pe.netto!=null&&max?Math.max(3,Math.round(pe.netto/max*100)):0;
+    var tr='<div class="tr"'+(pm?' style="height:26px;display:flex;flex-direction:column;gap:3px;background:none"':'')+'>'+
+      (pm?'<div style="height:14px;border-radius:5px;background:var(--surface2);overflow:hidden"><i style="width:'+w+'%"></i></div><div style="height:9px;border-radius:4px;background:var(--surface2);overflow:hidden"><i style="width:'+pw+'%;background:var(--muted);opacity:.45"></i></div>':'<i style="width:'+w+'%"></i>')+'</div>';
+    var d=e&&pe&&e.netto!=null&&pe.netto!=null?e.netto-pe.netto:null;
+    var val=e?(e.netto!=null?eur(e.netto):'prüfen'):'fehlt';
+    var em='<em>'+val+(d!=null?'<br><small style="font-weight:600;color:'+(d>=0?'var(--good)':'var(--bad)')+'">'+(d>=0?'+':'−')+eur(Math.abs(d))+'</small>':'')+'</em>';
+    if(e)h+='<button class="bar" data-act="view" data-id="'+e.id+'"><span>'+MONK[m-1]+'</span>'+tr+em+'</button>';
+    else h+='<div class="bar none"><span>'+MONK[m-1]+'</span>'+tr+em+'</div>';
   }
   h+='</div></div>';
+  if(ys.length>1){
+    h+='<div class="box"><b>Alle Jahre</b><div class="list">';
+    ys.slice().sort(function(a,b){return a-b;}).forEach(function(y,i,arr){
+      var st2=ystats(yearMap(s,y)),av=st2.nn?st2.n/st2.nn:null,prev=i?ystats(yearMap(s,arr[i-1])):null,pav=prev&&prev.nn?prev.n/prev.nn:null;
+      h+='<div class="srow line" style="background:var(--surface2)"><div><b>'+y+'</b><br><small>'+st2.nn+' Monate · '+eur(st2.n)+' netto</small></div><div style="text-align:right"><b>Ø '+(av!=null?eur(av):'–')+'</b><br>'+(av!=null&&pav!=null?dtag(av-pav,pav,true):'<small class="hint">–</small>')+'</div></div>';
+    });
+    h+='</div><small class="hint">Verglichen wird der Durchschnitt pro Monat, weil nicht jedes Jahr alle 12 Abrechnungen hat.</small></div>';
+  }
   if(lstb)h+='<div class="list">'+itemHtml(lstb)+'</div>';
   h+='<p class="hint">Die Beträge liest Fox Lohn automatisch aus den PDFs. Stimmt etwas nicht, tippe auf den Monat und ändere ihn.</p>';
   $('#main').innerHTML=h+'</div>';
