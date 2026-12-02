@@ -569,6 +569,7 @@ async function settingsSheet(){
     swRow('desktop','Portal in PC-Ansicht','Hilft, wenn das Portal auf dem Handy nicht richtig angezeigt wird')+
     swRow('lock','App-Sperre','Beim Öffnen mit Fingerabdruck, Gesicht oder PIN entsperren')+
     swRow('secure','Inhalt verbergen','Keine Bildschirmfotos, im App-Wechsler unsichtbar')+
+    '<div class="srow line"><div><b>Portal im Browser öffnen</b><br><small>Zum Testen, ob das Portal erreichbar ist</small></div><button class="btn sm" data-act="pbrowser">Öffnen</button></div>'+
     '<div class="srow line"><div><b>Im Portal abmelden</b><br><small>Löscht die Anmeldung im Portal-Fenster</small></div><button class="btn sm" data-act="logout">Abmelden</button></div>'+
     (isNative()?'<button class="srow" style="border:0;text-align:left" data-act="upd"><b>App-Update</b><small>'+(appVer?'Version '+appVer.code+' · ':'')+'Tippen zum Prüfen'+(upd?' · Neu: '+upd.ver:'')+'</small></button>'+
     swRow('autoUpd','Updates automatisch suchen','Die Installation bestätigst du selbst'):'')+
@@ -662,6 +663,7 @@ document.addEventListener('click',async function(ev){
     case 'ysel':yearSel=+b.dataset.y;renderYear();break;
     case 'psave':{var u=String($('#purl').value||'').trim();if(!/^https:\/\/[^\s]+\.[^\s]+/.test(u)){toast('Die Adresse muss mit https:// beginnen.');break;}set.url=u;saveSet();toast('Portal-Adresse gespeichert.');settingsSheet();break;}
     case 'pdef':set.url=DEF_URL;saveSet();settingsSheet();break;
+    case 'pbrowser':{var U=plug('Updater');if(U){try{await U.openUrl({url:set.url});}catch(x){toast('Kein Browser gefunden.');}}break;}
     case 'logout':if(L){try{await L.clearSession();toast('Im Portal abgemeldet.');}catch(x){toast('Abmelden fehlgeschlagen.');}}break;
     case 'wipe':{
       if(!confirm('Wirklich alle '+arch.length+' Dateien aus Fox Lohn löschen? Kopien in Downloads bleiben erhalten.'))break;

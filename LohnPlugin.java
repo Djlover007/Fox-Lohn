@@ -129,6 +129,23 @@ public class LohnPlugin extends Plugin {
 
     private class LohnBridge {
         @JavascriptInterface
+        public void retry() {
+            final Activity a = getActivity();
+            if (a != null && pv != null) {
+                a.runOnUiThread(() -> {
+                    if (pv != null) {
+                        pv.loadUrl(pvStart);
+                    }
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public void browser() {
+            openInBrowser(pvStart);
+        }
+
+        @JavascriptInterface
         public void blob(String b64, String name, String mime) {
             try {
                 byte[] data = Base64.decode(b64, Base64.DEFAULT);
@@ -193,7 +210,8 @@ public class LohnPlugin extends Plugin {
                 if (pv.getParent() != null) {
                     ((ViewGroup) pv.getParent()).removeView(pv);
                 }
-                if (pv.getUrl() == null || !url.equals(pvStart)) {
+                String cur = pv.getUrl();
+                if (cur == null || cur.startsWith("about:") || !url.equals(pvStart)) {
                     pvStart = url;
                     pv.clearHistory();
                     pv.loadUrl(url);
@@ -267,6 +285,63 @@ public class LohnPlugin extends Plugin {
                     }
 
                     @Override
+                    public void onReceivedError(WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
+                        if (req.isForMainFrame()) {
+                            showError(view, "Seite nicht erreichbar", err.getDescription() + " (Fehler " + err.getErrorCode() + ")\n" + req.getUrl());
+                        }
+                    }
+
+                    @Override
+                    public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceResponse resp) {
+                        if (req.isForMainFrame() && resp.getStatusCode() >= 500) {
+                            showError(view, "Das Portal meldet einen Fehler", "Server-Antwort " + resp.getStatusCode() + " " + resp.getReasonPhrase() + "\n" + req.getUrl());
+                        }
+                    }
+
+                    @Override
+                    public void onReceivedSslError(WebView view, final android.webkit.SslErrorHandler handler, final android.net.http.SslError error) {
+                        final String host = Uri.parse(error.getUrl()).getHost();
+                        if (host != null && sslOk.contains(host)) {
+                            handler.proceed();
+                            return;
+                        }
+                        new android.app.AlertDialog.Builder(act)
+                                .setTitle("Problem mit dem Zertifikat")
+                                .setMessage(sslReason(error) + "\n\nAdresse: " + host
+                                        + "\n\nNur fortfahren, wenn du sicher bist, dass das wirklich dein Lohnportal ist (z. B. weil es im Chrome-Browser ohne Warnung aufgeht).")
+                                .setPositiveButton("Trotzdem öffnen", (di, w) -> {
+                                    if (host != null) {
+                                        sslOk.add(host);
+                                    }
+                                    handler.proceed();
+                                })
+                                .setNegativeButton("Abbrechen", (di, w) -> {
+                                    handler.cancel();
+                                    showError(view, "Zertifikat abgelehnt", sslReason(error) + "\n" + error.getUrl());
+                                })
+                                .setCancelable(false)
+                                .show();
+                    }
+
+                    @Override
+                    public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                        toastUi("Das Portal-Fenster ist abgestürzt. Bitte neu öffnen.");
+                        try {
+                            if (pd != null) {
+                                pd.dismiss();
+                            }
+                            if (pv != null) {
+                                ((ViewGroup) pv.getParent()).removeView(pv);
+                                pv.destroy();
+                            }
+                        } catch (Exception ignored) {
+                            // egal
+                        }
+                        pv = null;
+                        return true;
+                    }
+
+                    @Override
                     public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest req) {
                         String s = req.getUrl().toString();
                         if (s.startsWith("https://") || s.startsWith("http://") || s.startsWith("blob:") || s.startsWith("data:")) {
@@ -337,12 +412,15 @@ public class LohnPlugin extends Plugin {
                     return code == android.view.KeyEvent.KEYCODE_BACK;
                 });
                 d.setOnDismissListener(di -> {
-                    String cu = pv.getUrl();
+                    WebView w = pv;
+                    String cu = w != null ? w.getUrl() : null;
                     CookieManager.getInstance().flush();
                     try {
-                        pv.onPause();
-                        if (pv.getParent() != null) {
-                            ((ViewGroup) pv.getParent()).removeView(pv);
+                        if (w != null) {
+                            w.onPause();
+                            if (w.getParent() != null) {
+                                ((ViewGroup) w.getParent()).removeView(w);
+                            }
                         }
                     } catch (Exception ignored) {
                         // egal
@@ -382,6 +460,51 @@ public class LohnPlugin extends Plugin {
     }
 
     // Knopf "PDF": sucht auf der offenen Seite eine angezeigte PDF (Blob, iframe, embed, Link) und speichert sie.
+    private void openInBrowser(String u) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+        } catch (Exception e) {
+            toastUi("Kein Browser gefunden");
+        }
+    }
+
+    private static String htmlEsc(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    // Eigene Fehlerseite statt einer leeren weissen Seite
+    private void showError(WebView view, String title, String detail) {
+        String h = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>"
+                + "body{font-family:sans-serif;background:#f7f5f2;color:#17130f;margin:0;padding:28px 22px;display:flex;flex-direction:column;gap:14px}"
+                + "h2{margin:0;font-size:22px}p{margin:0;color:#6f685f;line-height:1.45}code{background:#efebe6;padding:8px 10px;border-radius:10px;display:block;word-break:break-all;color:#17130f;font-size:13px}"
+                + "button{border:0;border-radius:14px;padding:14px;font-size:16px;font-weight:700}.p{background:#e8640c;color:#fff}.s{background:#efebe6;color:#17130f}"
+                + "</style></head><body><h2>" + htmlEsc(title) + "</h2><p>Fox Lohn konnte das Lohnportal nicht laden.</p><code>" + htmlEsc(detail) + "</code>"
+                + "<p>Tipp: Öffne die Adresse einmal im Browser. Klappt es dort auch nicht, ist das Portal evtl. nur im Firmennetz erreichbar oder gerade gestört.</p>"
+                + "<button class='p' onclick='FoxLohn.retry()'>Nochmal versuchen</button><button class='s' onclick='FoxLohn.browser()'>Im Browser öffnen</button></body></html>";
+        view.loadDataWithBaseURL("about:blank", h, "text/html", "utf-8", null);
+    }
+
+    private final Set<String> sslOk = Collections.synchronizedSet(new HashSet<>());
+
+    private static String sslReason(android.net.http.SslError e) {
+        switch (e.getPrimaryError()) {
+            case android.net.http.SslError.SSL_UNTRUSTED:
+                return "Der Aussteller des Zertifikats ist Android unbekannt (oft: Server schickt die Zertifikatskette unvollständig).";
+            case android.net.http.SslError.SSL_EXPIRED:
+                return "Das Zertifikat ist abgelaufen.";
+            case android.net.http.SslError.SSL_IDMISMATCH:
+                return "Das Zertifikat gehört zu einer anderen Adresse.";
+            case android.net.http.SslError.SSL_NOTYETVALID:
+                return "Das Zertifikat ist noch nicht gültig (stimmt die Uhrzeit am Handy?).";
+            case android.net.http.SslError.SSL_DATE_INVALID:
+                return "Das Datum des Zertifikats ist ungültig (stimmt die Uhrzeit am Handy?).";
+            default:
+                return "Das Zertifikat wurde abgelehnt.";
+        }
+    }
+
     private void grabPdf() {
         if (pv == null) {
             return;
