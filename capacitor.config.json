@@ -1,0 +1,6 @@
+{
+  "appId": "de.foxlohn.app",
+  "appName": "Fox Lohn",
+  "webDir": "www",
+  "android": { "backgroundColor": "#f7f5f2" }
+}

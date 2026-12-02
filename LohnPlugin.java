@@ -1,0 +1,869 @@
+package de.foxlohn.app;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.util.Base64;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebStorage;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResult;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.fragment.app.FragmentActivity;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+
+// Fox Lohn: Lohnportal in einem eigenen Fenster, Abrechnungen (PDF) abfangen und auf dem Handy ablegen.
+@CapacitorPlugin(name = "Lohn")
+public class LohnPlugin extends Plugin {
+
+    private WebView pv;
+    private Dialog pd;
+    private String pvStart = "";
+    private boolean pvDesktop = false;
+    private ValueCallback<Uri[]> fileCb;
+    private PluginCall portalCall;
+    private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
+    private static int dp(Context c, int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
+    }
+
+    private File dir() {
+        File d = new File(getContext().getFilesDir(), "lohn");
+        if (!d.exists()) {
+            d.mkdirs();
+        }
+        return d;
+    }
+
+    private File inDir(String path) throws Exception {
+        File f = new File(path == null ? "" : path);
+        if (!f.getCanonicalPath().startsWith(dir().getCanonicalPath() + File.separator)) {
+            throw new Exception("Datei liegt nicht im Archiv");
+        }
+        return f;
+    }
+
+    private void toastUi(final String m) {
+        final Activity a = getActivity();
+        if (a != null) {
+            a.runOnUiThread(() -> Toast.makeText(a, m, Toast.LENGTH_LONG).show());
+        }
+    }
+
+    // ---------------- Lohnportal ----------------
+
+    // Wird ganz am Anfang jeder Seite eingefuegt: merkt sich erzeugte Blob-Dateien (PDFs aus Web-Apps),
+    // damit sie auch nach "revokeObjectURL" noch gespeichert werden koennen.
+    private static String hookJs() {
+        return "(function(){if(window.__foxLohn)return;window.__foxLohn=1;window.__foxBlobs={};window.__foxLast=null;"
+                + "var oc=URL.createObjectURL;URL.createObjectURL=function(b){var u=oc.apply(URL,arguments);"
+                + "try{if(b&&b.size){window.__foxBlobs[u]=b;if(/pdf/i.test(b.type||''))window.__foxLast=u;}}catch(e){}return u;};"
+                + "var rv=URL.revokeObjectURL;URL.revokeObjectURL=function(u){var a=arguments;setTimeout(function(){try{rv.apply(URL,a);}catch(e){}},60000);};"
+                + "var wo=window.open;window.open=function(u){try{var s=String(u||'');if(/^(blob:|data:)/.test(s)){window.__foxGrab(s,'');return null;}}catch(e){}return wo.apply(window,arguments);};"
+                + "window.__foxGrab=function(u,name){function send(b){var r=new FileReader();r.onload=function(){var s=String(r.result);"
+                + "FoxLohn.blob(s.substring(s.indexOf(',')+1),name||'',b.type||'');};r.readAsDataURL(b);}"
+                + "var b=window.__foxBlobs[u];if(b){send(b);return;}"
+                + "fetch(u).then(function(x){return x.blob();}).then(send).catch(function(e){FoxLohn.fail(String(e));});};"
+                + "})();";
+    }
+
+    private void injectHook(WebView w) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            Set<String> rules = new HashSet<>();
+            rules.add("*");
+            WebViewCompat.addDocumentStartJavaScript(w, hookJs(), rules);
+        }
+    }
+
+    private class LohnBridge {
+        @JavascriptInterface
+        public void blob(String b64, String name, String mime) {
+            try {
+                byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                store(data, name, mime, "portal");
+            } catch (Exception e) {
+                toastUi("Speichern fehlgeschlagen: " + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public void fail(String msg) {
+            toastUi("Die Datei konnte nicht gelesen werden: " + msg);
+        }
+
+        @JavascriptInterface
+        public void none() {
+            toastUi("Auf dieser Seite ist keine PDF zu finden. Öffne zuerst eine Abrechnung.");
+        }
+    }
+
+    @PluginMethod(returnType = PluginMethod.RETURN_PROMISE)
+    public void openPortal(final PluginCall call) {
+        final String url = call.getString("url", "");
+        final boolean desktop = Boolean.TRUE.equals(call.getBoolean("desktop", false));
+        final Activity act = getActivity();
+        if (act == null || url == null || !url.startsWith("https://")) {
+            call.reject("Die Adresse muss mit https:// beginnen");
+            return;
+        }
+        if (pd != null && pd.isShowing()) {
+            call.reject("Das Portal ist schon offen");
+            return;
+        }
+        act.runOnUiThread(() -> {
+            try {
+                if (pv == null || pvDesktop != desktop) {
+                    if (pv != null) {
+                        pv.destroy();
+                    }
+                    pv = new WebView(act);
+                    pvDesktop = desktop;
+                    WebSettings st = pv.getSettings();
+                    st.setJavaScriptEnabled(true);
+                    st.setDomStorageEnabled(true);
+                    st.setDatabaseEnabled(true);
+                    st.setSupportMultipleWindows(false);
+                    st.setJavaScriptCanOpenWindowsAutomatically(true);
+                    st.setBuiltInZoomControls(true);
+                    st.setDisplayZoomControls(false);
+                    st.setLoadWithOverviewMode(true);
+                    st.setUseWideViewPort(true);
+                    if (desktop) {
+                        st.setUserAgentString(DESKTOP_UA);
+                    }
+                    CookieManager.getInstance().setAcceptCookie(true);
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(pv, true);
+                    pv.addJavascriptInterface(new LohnBridge(), "FoxLohn");
+                    injectHook(pv);
+                    pv.setDownloadListener((u, ua, cd, mime, len) -> download(u, ua, cd, mime));
+                    pvStart = "";
+                }
+                if (pv.getParent() != null) {
+                    ((ViewGroup) pv.getParent()).removeView(pv);
+                }
+                if (pv.getUrl() == null || !url.equals(pvStart)) {
+                    pvStart = url;
+                    pv.clearHistory();
+                    pv.loadUrl(url);
+                }
+
+                LinearLayout root = new LinearLayout(act);
+                root.setOrientation(LinearLayout.VERTICAL);
+                root.setBackgroundColor(Color.WHITE);
+                LinearLayout bar = new LinearLayout(act);
+                bar.setOrientation(LinearLayout.HORIZONTAL);
+                bar.setGravity(Gravity.CENTER_VERTICAL);
+                bar.setBackgroundColor(Color.rgb(17, 17, 20));
+                bar.setPadding(dp(act, 4), dp(act, 6), dp(act, 8), dp(act, 6));
+                Button close = new Button(act);
+                close.setText("✕");
+                close.setTextColor(Color.WHITE);
+                close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+                close.setBackgroundColor(Color.TRANSPARENT);
+                bar.addView(close, new LinearLayout.LayoutParams(dp(act, 48), dp(act, 46)));
+                Button back = new Button(act);
+                back.setText("‹");
+                back.setTextColor(Color.WHITE);
+                back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+                back.setBackgroundColor(Color.TRANSPARENT);
+                bar.addView(back, new LinearLayout.LayoutParams(dp(act, 44), dp(act, 46)));
+                Button reload = new Button(act);
+                reload.setText("↻");
+                reload.setTextColor(Color.WHITE);
+                reload.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+                reload.setBackgroundColor(Color.TRANSPARENT);
+                bar.addView(reload, new LinearLayout.LayoutParams(dp(act, 44), dp(act, 46)));
+                final TextView t = new TextView(act);
+                t.setTextColor(Color.rgb(220, 220, 220));
+                t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                t.setMaxLines(1);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                t.setPadding(dp(act, 4), 0, dp(act, 6), 0);
+                t.setText(pv.getTitle() == null ? "Lohnportal" : pv.getTitle());
+                bar.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button grab = new Button(act);
+                grab.setText("↓ PDF");
+                grab.setAllCaps(false);
+                grab.setTextColor(Color.WHITE);
+                grab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                grab.setBackgroundColor(Color.rgb(232, 100, 12));
+                grab.setPadding(dp(act, 12), 0, dp(act, 12), 0);
+                bar.addView(grab, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(act, 40)));
+                root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                final ProgressBar pb = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+                pb.setMax(100);
+                pb.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(232, 100, 12)));
+                root.addView(pb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 3)));
+                root.addView(pv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+                pv.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageStarted(WebView view, String u, android.graphics.Bitmap fav) {
+                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                            view.evaluateJavascript(hookJs(), null);
+                        }
+                    }
+
+                    @Override
+                    public void onPageFinished(WebView view, String u) {
+                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                            view.evaluateJavascript(hookJs(), null);
+                        }
+                        CookieManager.getInstance().flush();
+                        String ti = view.getTitle();
+                        t.setText(ti == null || ti.isEmpty() ? u : ti);
+                    }
+
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest req) {
+                        String s = req.getUrl().toString();
+                        if (s.startsWith("https://") || s.startsWith("http://") || s.startsWith("blob:") || s.startsWith("data:")) {
+                            return false;
+                        }
+                        if (s.startsWith("mailto:") || s.startsWith("tel:")) {
+                            try {
+                                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(s));
+                                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                act.startActivity(i);
+                            } catch (Exception ignored) {
+                                // keine passende App
+                            }
+                        }
+                        return true;
+                    }
+                });
+                pv.setWebChromeClient(new WebChromeClient() {
+                    @Override
+                    public void onProgressChanged(WebView view, int p) {
+                        pb.setProgress(p);
+                        pb.setVisibility(p >= 100 ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
+                    }
+
+                    @Override
+                    public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                        if (fileCb != null) {
+                            fileCb.onReceiveValue(null);
+                        }
+                        fileCb = cb;
+                        try {
+                            Intent i = params.createIntent();
+                            if (portalCall == null) {
+                                throw new Exception("kein Aufruf");
+                            }
+                            startActivityForResult(portalCall, i, "portalFile");
+                            return true;
+                        } catch (Exception e) {
+                            fileCb = null;
+                            toastUi("Dateiauswahl nicht möglich");
+                            return false;
+                        }
+                    }
+                });
+
+                final Dialog d = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+                pd = d;
+                portalCall = call;
+                call.setKeepAlive(true);
+                getBridge().saveCall(call);
+                close.setOnClickListener(v -> d.dismiss());
+                back.setOnClickListener(v -> {
+                    if (pv.canGoBack()) {
+                        pv.goBack();
+                    }
+                });
+                reload.setOnClickListener(v -> pv.reload());
+                grab.setOnClickListener(v -> grabPdf());
+                d.setOnKeyListener((di, code, ev) -> {
+                    if (code == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_UP) {
+                        if (pv.canGoBack()) {
+                            pv.goBack();
+                        } else {
+                            d.dismiss();
+                        }
+                        return true;
+                    }
+                    return code == android.view.KeyEvent.KEYCODE_BACK;
+                });
+                d.setOnDismissListener(di -> {
+                    String cu = pv.getUrl();
+                    CookieManager.getInstance().flush();
+                    try {
+                        pv.onPause();
+                        if (pv.getParent() != null) {
+                            ((ViewGroup) pv.getParent()).removeView(pv);
+                        }
+                    } catch (Exception ignored) {
+                        // egal
+                    }
+                    pd = null;
+                    JSObject o = new JSObject();
+                    o.put("url", cu == null ? "" : cu);
+                    PluginCall pc = portalCall;
+                    portalCall = null;
+                    if (pc != null) {
+                        pc.setKeepAlive(false);
+                        getBridge().releaseCall(pc);
+                        pc.resolve(o);
+                    }
+                });
+                pv.onResume();
+                d.setContentView(root);
+                if (d.getWindow() != null && secureOn) {
+                    d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+                d.show();
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void portalFile(PluginCall call, ActivityResult result) {
+        ValueCallback<Uri[]> cb = fileCb;
+        fileCb = null;
+        if (cb == null) {
+            return;
+        }
+        Uri[] res = WebChromeClient.FileChooserParams.parseResult(result.getResultCode(), result.getData());
+        cb.onReceiveValue(res);
+    }
+
+    // Knopf "PDF": sucht auf der offenen Seite eine angezeigte PDF (Blob, iframe, embed, Link) und speichert sie.
+    private void grabPdf() {
+        if (pv == null) {
+            return;
+        }
+        String js = "(function(){try{"
+                + "if(window.__foxLast){window.__foxGrab(window.__foxLast,'');return 'blob';}"
+                + "var els=[].slice.call(document.querySelectorAll('iframe,embed,object'));"
+                + "for(var i=0;i<els.length;i++){var s=els[i].src||els[i].data||'';if(/^blob:|^data:application\\/pdf|\\.pdf(\\?|#|$)|pdf/i.test(s))return 'url:'+s;}"
+                + "var as=[].slice.call(document.querySelectorAll('a[href]'));"
+                + "for(var j=as.length-1;j>=0;j--){var h=as[j].href;if(/\\.pdf(\\?|#|$)/i.test(h))return 'url:'+h;}"
+                + "if(/\\.pdf(\\?|#|$)/i.test(location.href))return 'url:'+location.href;"
+                + "return 'none';}catch(e){return 'none';}})()";
+        pv.evaluateJavascript(js, v -> {
+            String r = "";
+            try {
+                r = new org.json.JSONArray("[" + (v == null ? "\"\"" : v) + "]").getString(0);
+            } catch (Exception ignored) {
+                r = "";
+            }
+            if (r.startsWith("url:")) {
+                String u = r.substring(4);
+                if (u.startsWith("blob:") || u.startsWith("data:")) {
+                    pv.evaluateJavascript("window.__foxGrab(" + JSObject.quote(u) + ",'')", null);
+                } else {
+                    download(u, pv.getSettings().getUserAgentString(), null, "application/pdf");
+                }
+            } else if (!"blob".equals(r)) {
+                toastUi("Auf dieser Seite ist keine PDF zu finden. Öffne zuerst eine Abrechnung.");
+            }
+        });
+    }
+
+    private void download(final String u, final String ua, final String cd, final String mime) {
+        if (u == null) {
+            return;
+        }
+        final String name = URLUtil.guessFileName(u, cd, mime);
+        if (u.startsWith("blob:")) {
+            pv.evaluateJavascript("window.__foxGrab(" + JSObject.quote(u) + "," + JSObject.quote(name) + ")", null);
+            return;
+        }
+        if (u.startsWith("data:")) {
+            try {
+                int c = u.indexOf(',');
+                byte[] data = Base64.decode(u.substring(c + 1), Base64.DEFAULT);
+                store(data, name, mime, "portal");
+            } catch (Exception e) {
+                toastUi("Speichern fehlgeschlagen: " + e.getMessage());
+            }
+            return;
+        }
+        toastUi("Lade " + name + " …");
+        final String ref = pv != null ? pv.getUrl() : null;
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(u).openConnection();
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(60000);
+                c.setInstanceFollowRedirects(true);
+                String ck = CookieManager.getInstance().getCookie(u);
+                if (ck != null) {
+                    c.setRequestProperty("Cookie", ck);
+                }
+                if (ua != null) {
+                    c.setRequestProperty("User-Agent", ua);
+                }
+                if (ref != null) {
+                    c.setRequestProperty("Referer", ref);
+                }
+                c.setRequestProperty("Accept", "application/pdf,*/*");
+                int code = c.getResponseCode();
+                if (code >= 400) {
+                    throw new Exception("Server meldet " + code);
+                }
+                String ct = c.getContentType();
+                String cd2 = c.getHeaderField("Content-Disposition");
+                String nm = URLUtil.guessFileName(u, cd2 != null ? cd2 : cd, ct != null ? ct : mime);
+                byte[] data = readAll(c.getInputStream());
+                store(data, nm, ct != null ? ct : mime, "portal");
+            } catch (Exception e) {
+                toastUi("Download fehlgeschlagen: " + e.getMessage());
+            } finally {
+                if (c != null) {
+                    c.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private static byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            bo.write(buf, 0, n);
+        }
+        in.close();
+        return bo.toByteArray();
+    }
+
+    private static String sha1(byte[] data) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-1");
+        byte[] h = md.digest(data);
+        StringBuilder sb = new StringBuilder();
+        for (byte b : h) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
+
+    private static String cleanName(String n, boolean pdf) {
+        String s = n == null ? "" : n.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_").trim();
+        if (s.isEmpty() || s.equals("downloadfile") || s.startsWith("downloadfile.")) {
+            s = "Abrechnung";
+        }
+        if (pdf && !s.toLowerCase().endsWith(".pdf")) {
+            s = s.replaceAll("\\.(bin|html?|txt)$", "") + ".pdf";
+        }
+        if (s.length() > 120) {
+            s = s.substring(s.length() - 120);
+        }
+        return s;
+    }
+
+    private boolean copyToDl = true;
+    private boolean secureOn = false;
+    private final Set<String> known = Collections.synchronizedSet(new HashSet<>());
+
+    // Datei ins Archiv legen und der Oberflaeche melden
+    private JSObject store(byte[] data, String name, String mime, String src) throws Exception {
+        if (data == null || data.length == 0) {
+            throw new Exception("Datei ist leer");
+        }
+        int k0 = 0;
+        while (k0 < data.length && k0 < 200 && (data[k0] == ' ' || data[k0] == '\n' || data[k0] == '\r' || data[k0] == '\t' || (data[k0] & 0xff) == 0xEF || (data[k0] & 0xff) == 0xBB || (data[k0] & 0xff) == 0xBF)) {
+            k0++;
+        }
+        if (k0 < data.length && data[k0] == '<') {
+            throw new Exception("Das Portal hat statt einer Datei eine Webseite geschickt. Öffne die Abrechnung im Portal und tippe dann auf ↓ PDF.");
+        }
+        boolean pdf = data.length > 4 && data[0] == '%' && data[1] == 'P' && data[2] == 'D' && data[3] == 'F';
+        String hash = sha1(data);
+        String nm = cleanName(name, pdf);
+        if ("portal".equals(src) && known.contains(hash)) {
+            toastUi("Schon im Archiv: " + nm);
+            return null;
+        }
+        File f = new File(dir(), System.currentTimeMillis() + "_" + nm);
+        try (FileOutputStream fo = new FileOutputStream(f)) {
+            fo.write(data);
+        }
+        String dl = "";
+        if (copyToDl && "portal".equals(src)) {
+            try {
+                dl = saveToDownloads(f, nm, pdf ? "application/pdf" : (mime == null ? "application/octet-stream" : mime));
+            } catch (Exception e) {
+                dl = "";
+            }
+        }
+        JSObject o = new JSObject();
+        o.put("path", f.getAbsolutePath());
+        o.put("name", nm);
+        o.put("size", data.length);
+        o.put("pdf", pdf);
+        o.put("hash", hash);
+        o.put("src", src);
+        o.put("dl", dl);
+        if ("portal".equals(src)) {
+            known.add(hash);
+            toastUi("In Fox Lohn gespeichert: " + nm);
+            notifyListeners("saved", o, true);
+        }
+        return o;
+    }
+
+    private String saveToDownloads(File f, String name, String mime) throws Exception {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver cr = ctx.getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Fox Lohn");
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) {
+                throw new Exception("Downloads nicht erreichbar");
+            }
+            try (OutputStream os = cr.openOutputStream(uri); InputStream in = new FileInputStream(f)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    os.write(buf, 0, n);
+                }
+            }
+            v.clear();
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(uri, v, null, null);
+            return "Download/Fox Lohn/" + name;
+        }
+        File d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Fox Lohn");
+        d.mkdirs();
+        File out = new File(d, name);
+        try (InputStream in = new FileInputStream(f); OutputStream os = new FileOutputStream(out)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                os.write(buf, 0, n);
+            }
+        }
+        return "Download/Fox Lohn/" + name;
+    }
+
+    @PluginMethod
+    public void config(PluginCall call) {
+        copyToDl = !Boolean.FALSE.equals(call.getBoolean("copyToDl", true));
+        secureOn = Boolean.TRUE.equals(call.getBoolean("secure", false));
+        JSArray k = call.getArray("known");
+        if (k != null) {
+            known.clear();
+            try {
+                for (int n = 0; n < k.length(); n++) {
+                    known.add(k.getString(n));
+                }
+            } catch (Exception ignored) {
+                // egal
+            }
+        }
+        final Activity a = getActivity();
+        if (a != null) {
+            a.runOnUiThread(() -> {
+                if (secureOn) {
+                    a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } else {
+                    a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+            });
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void loggedIn(PluginCall call) {
+        String u = call.getString("url", "");
+        String c = u == null || u.isEmpty() ? null : CookieManager.getInstance().getCookie(u);
+        JSObject o = new JSObject();
+        o.put("cookies", c != null && !c.isEmpty());
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void clearSession(final PluginCall call) {
+        final Activity a = getActivity();
+        if (a == null) {
+            call.reject("keine Ansicht");
+            return;
+        }
+        a.runOnUiThread(() -> {
+            try {
+                CookieManager.getInstance().removeAllCookies(null);
+                CookieManager.getInstance().flush();
+                WebStorage.getInstance().deleteAllData();
+                if (pv != null) {
+                    pv.clearCache(true);
+                    pv.clearHistory();
+                    pv.destroy();
+                    pv = null;
+                }
+                pvStart = "";
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    // ---------------- Archiv ----------------
+
+    @PluginMethod
+    public void readFile(final PluginCall call) {
+        final String path = call.getString("path", "");
+        new Thread(() -> {
+            try {
+                File f = inDir(path);
+                byte[] data = readAll(new FileInputStream(f));
+                JSObject o = new JSObject();
+                o.put("data", Base64.encodeToString(data, Base64.NO_WRAP));
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void deleteFile(PluginCall call) {
+        try {
+            File f = inDir(call.getString("path", ""));
+            if (f.exists()) {
+                f.delete();
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void listFiles(PluginCall call) {
+        JSArray arr = new JSArray();
+        File[] fs = dir().listFiles();
+        if (fs != null) {
+            for (File f : fs) {
+                JSObject o = new JSObject();
+                o.put("path", f.getAbsolutePath());
+                o.put("size", f.length());
+                arr.put(o);
+            }
+        }
+        JSObject r = new JSObject();
+        r.put("files", arr);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void copyOut(final PluginCall call) {
+        final String path = call.getString("path", "");
+        final String name = call.getString("name", "Abrechnung.pdf");
+        new Thread(() -> {
+            try {
+                File f = inDir(path);
+                String where = saveToDownloads(f, cleanName(name, true), "application/pdf");
+                JSObject o = new JSObject();
+                o.put("dl", where);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        }).start();
+    }
+
+    private Uri shareUri(File f) {
+        return FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".foxupdate", f);
+    }
+
+    @PluginMethod
+    public void openWith(PluginCall call) {
+        try {
+            File f = inDir(call.getString("path", ""));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(shareUri(f), "application/pdf");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(Intent.createChooser(i, "PDF öffnen mit").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void share(PluginCall call) {
+        try {
+            File f = inDir(call.getString("path", ""));
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("application/pdf");
+            i.putExtra(Intent.EXTRA_STREAM, shareUri(f));
+            String sub = call.getString("title", "");
+            if (sub != null && !sub.isEmpty()) {
+                i.putExtra(Intent.EXTRA_SUBJECT, sub);
+            }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent ch = Intent.createChooser(i, "Abrechnung teilen");
+            ch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContext().startActivity(ch);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    // Vorhandene PDFs vom Handy ins Archiv holen
+    @PluginMethod
+    public void importPdf(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/pdf");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(call, i, "importDone");
+    }
+
+    @ActivityCallback
+    private void importDone(final PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        final Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null) {
+            JSObject o = new JSObject();
+            o.put("files", new JSArray());
+            call.resolve(o);
+            return;
+        }
+        new Thread(() -> {
+            JSArray arr = new JSArray();
+            ContentResolver cr = getContext().getContentResolver();
+            java.util.List<Uri> uris = new java.util.ArrayList<>();
+            if (data.getClipData() != null) {
+                for (int k = 0; k < data.getClipData().getItemCount(); k++) {
+                    uris.add(data.getClipData().getItemAt(k).getUri());
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            for (Uri u : uris) {
+                try {
+                    String nm = "Abrechnung.pdf";
+                    try (Cursor c = cr.query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (c != null && c.moveToFirst()) {
+                            nm = c.getString(0);
+                        }
+                    }
+                    byte[] b = readAll(cr.openInputStream(u));
+                    arr.put(store(b, nm, "application/pdf", "import"));
+                } catch (Exception e) {
+                    // Datei ueberspringen
+                }
+            }
+            JSObject o = new JSObject();
+            o.put("files", arr);
+            call.resolve(o);
+        }).start();
+    }
+
+    // ---------------- App-Sperre ----------------
+
+    @PluginMethod
+    public void canLock(PluginCall call) {
+        int auth = Build.VERSION.SDK_INT >= 30
+                ? BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                : BiometricManager.Authenticators.BIOMETRIC_WEAK;
+        int r = BiometricManager.from(getContext()).canAuthenticate(auth);
+        JSObject o = new JSObject();
+        o.put("ok", r == BiometricManager.BIOMETRIC_SUCCESS || Build.VERSION.SDK_INT < 30);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void unlock(final PluginCall call) {
+        final Activity a = getActivity();
+        if (!(a instanceof FragmentActivity)) {
+            call.reject("nicht möglich");
+            return;
+        }
+        a.runOnUiThread(() -> {
+            try {
+                BiometricPrompt bp = new BiometricPrompt((FragmentActivity) a, ContextCompat.getMainExecutor(a),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                                JSObject o = new JSObject();
+                                o.put("ok", true);
+                                call.resolve(o);
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int code, CharSequence msg) {
+                                call.reject(String.valueOf(msg), String.valueOf(code));
+                            }
+                        });
+                BiometricPrompt.PromptInfo.Builder b = new BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Fox Lohn entsperren")
+                        .setSubtitle("Fingerabdruck, Gesicht oder Bildschirmsperre");
+                if (Build.VERSION.SDK_INT >= 30) {
+                    b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                } else {
+                    b.setDeviceCredentialAllowed(true);
+                }
+                bp.authenticate(b.build());
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+}
