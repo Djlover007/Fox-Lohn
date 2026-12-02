@@ -560,13 +560,26 @@ function newSheet(){
 }
 
 function swRow(id,t,s){return '<div class="srow line"><div><b>'+t+'</b><br><small>'+s+'</small></div><input type="checkbox" class="sw" id="'+id+'"'+(set[id]?' checked':'')+' aria-label="'+esc(t)+'"></div>';}
-var appVer=null,upd=null,UPL=false;
+var appVer=null,upd=null,UPL=false,login={user:'',hasPass:false,auto:true};
+async function loadLogin(){if(!L)return;try{login=await L.getLogin();}catch(e){}}
+function loginSheet(){
+  openSheet('<h3>Anmeldedaten</h3>'+
+    '<div class="srow"><div class="fld"><label for="lu">Benutzername / Personalnummer</label><input type="text" id="lu" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(login.user)+'"></div>'+
+    '<div class="fld"><label for="lp">Passwort</label><input type="password" id="lp" autocomplete="off" placeholder="'+(login.hasPass?'unverändert lassen':'')+'"></div></div>'+
+    '<div class="srow line"><div><b>Automatisch anmelden</b><br><small>Aus: Fox Lohn trägt nur ein, du tippst selbst auf Anmelden</small></div><input type="checkbox" class="sw" id="lauto"'+(login.auto!==false?' checked':'')+' aria-label="Automatisch anmelden"></div>'+
+    '<div class="srow"><small>Die Daten werden verschlüsselt nur auf diesem Handy gespeichert und nur auf der Seite deines Lohnportals eingesetzt.'+(set.lock?'':' <b>Tipp:</b> Schalte die App-Sperre ein, damit niemand mit deinem Handy an die Abrechnungen kommt.')+'</small></div>'+
+    '<button class="btn pri wide" data-act="loginsave">'+ic('check')+'Speichern</button>'+
+    (login.hasPass?'<button class="btn wide" data-act="logindel" style="color:var(--bad)">Anmeldedaten löschen</button>':'')+
+    '<button class="btn wide" data-act="close">Abbrechen</button>');
+}
 async function loadVer(){var P=plug('Updater');if(!P||appVer)return;try{var i=await P.info();appVer={code:Number(i.versionCode),name:String(i.versionName||'')};}catch(e){}}
 async function settingsSheet(){
-  await loadVer();
+  await loadVer();await loadLogin();
   openSheet('<h3>Einstellungen</h3>'+
     '<div class="srow"><b>Adresse des Lohnportals</b><input type="url" id="purl" value="'+esc(set.url)+'" autocomplete="off" autocapitalize="off" spellcheck="false">'+
     '<div class="row"><button class="btn sm pri" data-act="psave">Übernehmen</button>'+(set.url!==DEF_URL?'<button class="btn sm" data-act="pdef">Standard</button>':'')+'</div></div>'+
+    '<div class="srow"><b>Anmeldedaten fürs Portal</b><small>'+(login.hasPass?'Gespeichert'+(login.user?' für <b>'+esc(login.user)+'</b>':'')+'. Fox Lohn trägt sie im Portal ein'+(login.auto?' und meldet dich automatisch an.':'.'):'Noch nicht gespeichert. Dann trägt Fox Lohn sie im Portal ein und meldet dich automatisch an.')+'</small>'+
+    '<button class="btn sm'+(login.hasPass?'':' pri')+'" data-act="loginform">'+(login.hasPass?'Ändern':'Eintragen')+'</button></div>'+
     swRow('adobe','In Adobe Acrobat öffnen','Abrechnungen beim Antippen direkt im Adobe Acrobat Reader öffnen')+
     swRow('autoOpen','Neue Abrechnung sofort öffnen','Nach dem Laden im Portal gleich in Adobe Acrobat anzeigen')+
     swRow('copyDl','Kopie in Downloads','Jede neue Abrechnung zusätzlich unter Download › Fox Lohn ablegen')+
@@ -668,6 +681,15 @@ document.addEventListener('click',async function(ev){
     case 'psave':{var u=String($('#purl').value||'').trim();if(!/^https:\/\/[^\s]+\.[^\s]+/.test(u)){toast('Die Adresse muss mit https:// beginnen.');break;}set.url=u;saveSet();toast('Portal-Adresse gespeichert.');settingsSheet();break;}
     case 'pdef':set.url=DEF_URL;saveSet();settingsSheet();break;
     case 'pbrowser':{var U=plug('Updater');if(U){try{await U.openUrl({url:set.url});}catch(x){toast('Kein Browser gefunden.');}}break;}
+    case 'loginform':if(!L){toast('Geht nur in der App.');break;}await loadLogin();loginSheet();break;
+    case 'loginsave':{
+      var u=String($('#lu').value||'').trim(),pw=String($('#lp').value||'');
+      if(!pw&&!login.hasPass){toast('Bitte das Passwort eintragen.');break;}
+      try{await L.saveLogin({user:u,pass:pw,auto:$('#lauto').checked});$('#lp').value='';await loadLogin();toast('Anmeldedaten gespeichert.');settingsSheet();}
+      catch(x){toast(errText(x).slice(0,140));}
+      break;
+    }
+    case 'logindel':if(confirm('Gespeicherte Anmeldedaten löschen?')){try{await L.clearLogin();await loadLogin();toast('Anmeldedaten gelöscht.');settingsSheet();}catch(x){}}break;
     case 'logout':if(L){try{await L.clearSession();toast('Im Portal abgemeldet.');}catch(x){toast('Abmelden fehlgeschlagen.');}}break;
     case 'wipe':{
       if(!confirm('Wirklich alle '+arch.length+' Dateien aus Fox Lohn löschen? Kopien in Downloads bleiben erhalten.'))break;

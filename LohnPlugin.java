@@ -63,6 +63,16 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
+import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
 // Fox Lohn: Lohnportal in einem eigenen Fenster, Abrechnungen (PDF) abfangen und auf dem Handy ablegen.
 @CapacitorPlugin(name = "Lohn")
 public class LohnPlugin extends Plugin {
@@ -138,6 +148,11 @@ public class LohnPlugin extends Plugin {
                     }
                 });
             }
+        }
+
+        @JavascriptInterface
+        public void submitted() {
+            lastSubmit = System.currentTimeMillis();
         }
 
         @JavascriptInterface
@@ -280,6 +295,7 @@ public class LohnPlugin extends Plugin {
                             view.evaluateJavascript(hookJs(), null);
                         }
                         CookieManager.getInstance().flush();
+                        fillLogin(view, u);
                         String ti = view.getTitle();
                         t.setText(ti == null || ti.isEmpty() ? u : ti);
                     }
@@ -985,6 +1001,126 @@ public class LohnPlugin extends Plugin {
             o.put("files", arr);
             call.resolve(o);
         }).start();
+    }
+
+    // ---------------- Anmeldedaten (verschluesselt im Android-Schluesselspeicher) ----------------
+
+    private long lastSubmit = 0;
+
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences("foxlohn_login", Context.MODE_PRIVATE);
+    }
+
+    private SecretKey key() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (!ks.containsAlias("foxlohn_login")) {
+            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            kg.init(new KeyGenParameterSpec.Builder("foxlohn_login", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build());
+            kg.generateKey();
+        }
+        return ((KeyStore.SecretKeyEntry) ks.getEntry("foxlohn_login", null)).getSecretKey();
+    }
+
+    private String enc(String plain) throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, key());
+        byte[] ct = c.doFinal(plain.getBytes(StandardCharsets.UTF_8));
+        return Base64.encodeToString(c.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(ct, Base64.NO_WRAP);
+    }
+
+    private String dec(String s) {
+        try {
+            if (s == null || !s.contains(":")) {
+                return "";
+            }
+            String[] p = s.split(":", 2);
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(p[0], Base64.NO_WRAP)));
+            return new String(c.doFinal(Base64.decode(p[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @PluginMethod
+    public void saveLogin(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 23) {
+            call.reject("Dein Android ist zu alt für sicheres Speichern");
+            return;
+        }
+        try {
+            String user = call.getString("user", "");
+            String pass = call.getString("pass", null);
+            boolean auto = !Boolean.FALSE.equals(call.getBoolean("auto", true));
+            SharedPreferences.Editor e = prefs().edit();
+            e.putString("u", enc(user == null ? "" : user));
+            if (pass != null && !pass.isEmpty()) {
+                e.putString("p", enc(pass));
+            }
+            e.putBoolean("auto", auto);
+            e.apply();
+            lastSubmit = 0;
+            call.resolve();
+        } catch (Exception ex) {
+            call.reject("Speichern fehlgeschlagen: " + ex.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void getLogin(PluginCall call) {
+        SharedPreferences sp = prefs();
+        JSObject o = new JSObject();
+        o.put("user", dec(sp.getString("u", null)));
+        o.put("hasPass", !dec(sp.getString("p", null)).isEmpty());
+        o.put("auto", sp.getBoolean("auto", true));
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void clearLogin(PluginCall call) {
+        prefs().edit().clear().apply();
+        call.resolve();
+    }
+
+    // Traegt Benutzername und Passwort ins Anmeldeformular ein – nur auf der Seite des eingestellten Portals
+    private void fillLogin(WebView view, String url) {
+        try {
+            String host = Uri.parse(url).getHost();
+            String start = Uri.parse(pvStart).getHost();
+            if (host == null || start == null || !host.equalsIgnoreCase(start)) {
+                return;
+            }
+            SharedPreferences sp = prefs();
+            String user = dec(sp.getString("u", null));
+            String pass = dec(sp.getString("p", null));
+            if (pass.isEmpty()) {
+                return;
+            }
+            boolean auto = sp.getBoolean("auto", true) && System.currentTimeMillis() - lastSubmit > 25000;
+            String js = "(function(U,P,AUTO){if(window.__foxFill)return;window.__foxFill=1;var tries=0;"
+                    + "function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}"
+                    + "function setV(e,v){try{var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(e,v);}catch(x){e.value=v;}"
+                    + "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}"
+                    + "function run(){var pw=[].slice.call(document.querySelectorAll('input[type=password]')).filter(vis)[0];"
+                    + "if(!pw){if(++tries<40)setTimeout(run,500);else window.__foxFill=0;return;}"
+                    + "var ins=[].slice.call(document.querySelectorAll('input')).filter(function(i){return vis(i)&&/^(text|email|tel|)$/i.test(i.type||'')&&!/search|such/i.test((i.name||'')+(i.id||''));});"
+                    + "var us=null;for(var i=0;i<ins.length;i++){if(ins[i].compareDocumentPosition(pw)&Node.DOCUMENT_POSITION_FOLLOWING)us=ins[i];}"
+                    + "if(us&&U)setV(us,U);setV(pw,P);if(!AUTO)return;"
+                    + "setTimeout(function(){var f=pw.form,r=f||document;"
+                    + "var b=r.querySelector('button[type=submit],input[type=submit]')||[].slice.call(r.querySelectorAll('button,input[type=button],a')).filter(function(x){return vis(x)&&/anmeld|login|log in|einlog|sign in|weiter/i.test((x.textContent||'')+(x.value||''));})[0];"
+                    + "FoxLohn.submitted();"
+                    + "if(b)b.click();else if(f){if(f.requestSubmit)f.requestSubmit();else f.submit();}"
+                    + "else pw.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:13,bubbles:true}));"
+                    + "setTimeout(function(){window.__foxFill=0;},3000);},500);}"
+                    + "run();})(" + JSObject.quote(user) + "," + JSObject.quote(pass) + "," + auto + ");";
+            view.evaluateJavascript(js, null);
+        } catch (Exception ignored) {
+            // ohne gespeicherte Daten einfach normal weiter
+        }
     }
 
     // ---------------- App-Sperre ----------------
