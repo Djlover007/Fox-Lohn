@@ -117,15 +117,30 @@ public class LohnPlugin extends Plugin {
     // Wird ganz am Anfang jeder Seite eingefuegt: merkt sich erzeugte Blob-Dateien (PDFs aus Web-Apps),
     // damit sie auch nach "revokeObjectURL" noch gespeichert werden koennen.
     private static String hookJs() {
-        return "(function(){if(window.__foxLohn)return;window.__foxLohn=1;window.__foxBlobs={};window.__foxLast=null;"
+        return "(function(){if(window.__foxLohn)return;window.__foxLohn=1;window.__foxBlobs={};window.__foxLast=null;window.__foxHdr={};"
+                + "var HR=/^(authorization|x-xsrf-token|x-csrf-token|x-auth-token|x-access-token|x-requested-with|x-api-key)$/i;"
+                + "function cdName(cd){var m=/filename\\*?=(?:UTF-8'')?\"?([^\";]+)/i.exec(cd||'');try{return m?decodeURIComponent(m[1]):'';}catch(e){return m?m[1]:'';}}"
+                + "window.__foxSend=function(b,name){try{var r=new FileReader();r.onload=function(){var s=String(r.result);"
+                + "FoxLohn.blob(s.substring(s.indexOf(',')+1),name||'',b.type||'');};r.readAsDataURL(b);}catch(e){}};"
+                + "function isFile(ct,cd){return /pdf/i.test(ct||'')||/attachment/i.test(cd||'');}"
+                + "try{var sh=XMLHttpRequest.prototype.setRequestHeader;XMLHttpRequest.prototype.setRequestHeader=function(n,v){try{if(HR.test(n))window.__foxHdr[n]=v;}catch(e){}return sh.apply(this,arguments);};"
+                + "var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var x=this;try{x.addEventListener('load',function(){try{"
+                + "var ct=x.getResponseHeader('content-type')||'',cd=x.getResponseHeader('content-disposition')||'';"
+                + "if(x.status<400&&isFile(ct,cd)&&(x.responseType==='blob'||x.responseType==='arraybuffer')){var b=x.response instanceof Blob?x.response:new Blob([x.response],{type:ct});window.__foxSend(b,cdName(cd));}"
+                + "}catch(e){}});}catch(e){}return xo.apply(this,arguments);};}catch(e){}"
+                + "try{var of=window.fetch;window.fetch=function(inp,init){try{var h=init&&init.headers;if(h){if(typeof h.forEach==='function'&&!Array.isArray(h))h.forEach(function(v,n){if(HR.test(n))window.__foxHdr[n]=v;});"
+                + "else Object.keys(h).forEach(function(n){if(HR.test(n))window.__foxHdr[n]=h[n];});}}catch(e){}"
+                + "return of.apply(this,arguments).then(function(r){try{var ct=r.headers.get('content-type')||'',cd=r.headers.get('content-disposition')||'';"
+                + "if(r.ok&&isFile(ct,cd))r.clone().blob().then(function(b){window.__foxSend(b,cdName(cd));});}catch(e){}return r;});};}catch(e){}"
                 + "var oc=URL.createObjectURL;URL.createObjectURL=function(b){var u=oc.apply(URL,arguments);"
                 + "try{if(b&&b.size){window.__foxBlobs[u]=b;if(/pdf/i.test(b.type||''))window.__foxLast=u;}}catch(e){}return u;};"
                 + "var rv=URL.revokeObjectURL;URL.revokeObjectURL=function(u){var a=arguments;setTimeout(function(){try{rv.apply(URL,a);}catch(e){}},60000);};"
                 + "var wo=window.open;window.open=function(u){try{var s=String(u||'');if(/^(blob:|data:)/.test(s)){window.__foxGrab(s,'');return null;}}catch(e){}return wo.apply(window,arguments);};"
-                + "window.__foxGrab=function(u,name){function send(b){var r=new FileReader();r.onload=function(){var s=String(r.result);"
-                + "FoxLohn.blob(s.substring(s.indexOf(',')+1),name||'',b.type||'');};r.readAsDataURL(b);}"
-                + "var b=window.__foxBlobs[u];if(b){send(b);return;}"
-                + "fetch(u).then(function(x){return x.blob();}).then(send).catch(function(e){FoxLohn.fail(String(e));});};"
+                + "window.__foxGrab=function(u,name){var b=window.__foxBlobs[u];if(b){window.__foxSend(b,name);return;}"
+                + "fetch(u).then(function(x){return x.blob();}).then(function(b){window.__foxSend(b,name);}).catch(function(e){FoxLohn.fail(String(e));});};"
+                + "window.__foxFetch=function(u,name){fetch(u,{credentials:'include',headers:window.__foxHdr||{}}).then(function(r){if(!r.ok)throw new Error('Server meldet '+r.status);"
+                + "var cd=r.headers.get('content-disposition')||'';return r.blob().then(function(b){window.__foxSend(b,cdName(cd)||name);});})"
+                + ".catch(function(e){FoxLohn.jsFail(u,name,String(e&&e.message||e));});};"
                 + "})();";
     }
 
@@ -148,6 +163,11 @@ public class LohnPlugin extends Plugin {
                     }
                 });
             }
+        }
+
+        @JavascriptInterface
+        public void jsFail(String u, String name, String msg) {
+            nativeDownload(u, null, name, "application/pdf", msg);
         }
 
         @JavascriptInterface
@@ -298,6 +318,11 @@ public class LohnPlugin extends Plugin {
                         fillLogin(view, u);
                         String ti = view.getTitle();
                         t.setText(ti == null || ti.isEmpty() ? u : ti);
+                    }
+
+                    @Override
+                    public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest req) {
+                        return intercept(req);
                     }
 
                     @Override
@@ -572,8 +597,23 @@ public class LohnPlugin extends Plugin {
             }
             return;
         }
+        Long t0 = handledUrls.get(u);
+        if (t0 != null && System.currentTimeMillis() - t0 < 60000) {
+            return;
+        }
         toastUi("Lade " + name + " …");
+        if (pv != null) {
+            pv.evaluateJavascript("window.__foxFetch?window.__foxFetch(" + JSObject.quote(u) + "," + JSObject.quote(name) + "):FoxLohn.jsFail(" + JSObject.quote(u) + "," + JSObject.quote(name) + ",'')", null);
+        } else {
+            nativeDownload(u, ua, name, mime, "");
+        }
+    }
+
+    private final java.util.Map<String, Long> handledUrls = Collections.synchronizedMap(new java.util.HashMap<>());
+
+    private void nativeDownload(final String u, final String ua, final String name, final String mime, final String jsErr) {
         final String ref = pv != null ? pv.getUrl() : null;
+        final String agent = ua != null ? ua : (pv != null ? pv.getSettings().getUserAgentString() : null);
         new Thread(() -> {
             HttpURLConnection c = null;
             try {
@@ -585,10 +625,10 @@ public class LohnPlugin extends Plugin {
                 if (ck != null) {
                     c.setRequestProperty("Cookie", ck);
                 }
-                if (ua != null) {
-                    c.setRequestProperty("User-Agent", ua);
+                if (agent != null) {
+                    c.setRequestProperty("User-Agent", agent);
                 }
-                if (ref != null) {
+                if (ref != null && ref.startsWith("http")) {
                     c.setRequestProperty("Referer", ref);
                 }
                 c.setRequestProperty("Accept", "application/pdf,*/*");
@@ -598,17 +638,132 @@ public class LohnPlugin extends Plugin {
                 }
                 String ct = c.getContentType();
                 String cd2 = c.getHeaderField("Content-Disposition");
-                String nm = URLUtil.guessFileName(u, cd2 != null ? cd2 : cd, ct != null ? ct : mime);
+                String nm = cd2 != null ? URLUtil.guessFileName(u, cd2, ct) : name;
                 byte[] data = readAll(c.getInputStream());
                 store(data, nm, ct != null ? ct : mime, "portal");
             } catch (Exception e) {
-                toastUi("Download fehlgeschlagen: " + e.getMessage());
+                toastUi("Download fehlgeschlagen (" + e.getMessage() + "). Öffne die Abrechnung so, dass sie angezeigt wird, und tippe oben auf ↓ PDF.");
             } finally {
                 if (c != null) {
                     c.disconnect();
                 }
             }
         }).start();
+    }
+
+    private static final java.util.regex.Pattern HINT = java.util.regex.Pattern.compile(
+            "download|pdf|dokument|document|datei|file|abrechnung|export|print|report|attach|payslip|lohn|entgelt|bescheinigung|archiv|getdoc|stream",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern STATIC = java.util.regex.Pattern.compile(
+            ".*\\.(js|mjs|css|png|jpe?g|gif|svg|webp|woff2?|ttf|eot|ico|json|map|html?)(\\?.*)?$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private static boolean isPdf(byte[] d) {
+        return d != null && d.length > 4 && d[0] == '%' && d[1] == 'P' && d[2] == 'D' && d[3] == 'F';
+    }
+
+    // Schneidet Datei-Abrufe (GET) schon beim ersten Mal mit – wichtig bei Download-Links, die nur einmal gelten
+    private android.webkit.WebResourceResponse intercept(android.webkit.WebResourceRequest req) {
+        try {
+            if (!"GET".equalsIgnoreCase(req.getMethod())) {
+                return null;
+            }
+            Uri url = req.getUrl();
+            String u = url.toString();
+            if (!u.startsWith("https://") && !u.startsWith("http://")) {
+                return null;
+            }
+            String pq = (url.getPath() == null ? "" : url.getPath()) + "?" + (url.getQuery() == null ? "" : url.getQuery());
+            if (!HINT.matcher(pq).find() || STATIC.matcher(url.getPath() == null ? "" : url.getPath()).matches()) {
+                return null;
+            }
+            // Nur Seiten- und Rahmen-Aufrufe (Navigation), keine Hintergrund-Abrufe der Web-App – die faengt das Skript ab
+            java.util.Map<String, String> rh0 = req.getRequestHeaders();
+            String acc = "";
+            if (rh0 != null) {
+                for (java.util.Map.Entry<String, String> h : rh0.entrySet()) {
+                    if ("accept".equalsIgnoreCase(h.getKey())) {
+                        acc = h.getValue() == null ? "" : h.getValue().toLowerCase();
+                    }
+                }
+            }
+            if (!req.isForMainFrame() && !acc.contains("text/html")) {
+                return null;
+            }
+            HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setInstanceFollowRedirects(true);
+            java.util.Map<String, String> rh = req.getRequestHeaders();
+            if (rh != null) {
+                for (java.util.Map.Entry<String, String> h : rh.entrySet()) {
+                    if (h.getKey() != null && !h.getKey().equalsIgnoreCase("Accept-Encoding")) {
+                        c.setRequestProperty(h.getKey(), h.getValue());
+                    }
+                }
+            }
+            String ck = CookieManager.getInstance().getCookie(u);
+            if (ck != null) {
+                c.setRequestProperty("Cookie", ck);
+            }
+            int code = c.getResponseCode();
+            java.util.List<String> sc = c.getHeaderFields().get("Set-Cookie");
+            if (sc != null) {
+                for (String v : sc) {
+                    CookieManager.getInstance().setCookie(u, v);
+                }
+            }
+            if (code >= 300 && code < 400) {
+                c.disconnect();
+                return null;
+            }
+            String ct = c.getContentType();
+            String cd = c.getHeaderField("Content-Disposition");
+            String ctl = ct == null ? "" : ct.toLowerCase();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (in == null) {
+                in = new java.io.ByteArrayInputStream(new byte[0]);
+            }
+            boolean fileLike = code < 400 && (ctl.contains("pdf") || ctl.contains("octet-stream") || (cd != null && cd.toLowerCase().contains("attachment")));
+            java.util.Map<String, String> outH = new java.util.HashMap<>();
+            for (java.util.Map.Entry<String, java.util.List<String>> h : c.getHeaderFields().entrySet()) {
+                String k = h.getKey();
+                if (k == null || h.getValue() == null || h.getValue().isEmpty()) {
+                    continue;
+                }
+                String kl = k.toLowerCase();
+                if (kl.equals("content-encoding") || kl.equals("content-length") || kl.equals("transfer-encoding") || kl.equals("set-cookie")) {
+                    continue;
+                }
+                outH.put(k, android.text.TextUtils.join(", ", h.getValue()));
+            }
+            String reason = c.getResponseMessage();
+            if (reason == null || reason.trim().isEmpty()) {
+                reason = "OK";
+            }
+            String mime = ct == null ? "application/octet-stream" : ct.split(";")[0].trim();
+            String enc = null;
+            if (ct != null && ctl.contains("charset=")) {
+                enc = ct.substring(ctl.indexOf("charset=") + 8).replace("\"", "").trim();
+            }
+            if (fileLike) {
+                byte[] data = readAll(in);
+                if (isPdf(data) || (cd != null && cd.toLowerCase().contains("attachment"))) {
+                    handledUrls.put(u, System.currentTimeMillis());
+                    try {
+                        store(data, URLUtil.guessFileName(u, cd, ct), ct, "portal");
+                    } catch (Exception e) {
+                        toastUi("Speichern fehlgeschlagen: " + e.getMessage());
+                    }
+                    if (req.isForMainFrame()) {
+                        return new android.webkit.WebResourceResponse("text/plain", "utf-8", 204, "No Content", outH, new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                }
+                return new android.webkit.WebResourceResponse(mime, enc, code, reason, outH, new java.io.ByteArrayInputStream(data));
+            }
+            return new android.webkit.WebResourceResponse(mime, enc, code, reason, outH, in);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static byte[] readAll(InputStream in) throws Exception {
@@ -650,10 +805,11 @@ public class LohnPlugin extends Plugin {
     private boolean secureOn = false;
     private final Set<String> known = Collections.synchronizedSet(new HashSet<>());
     private boolean autoOpen = true;
+    private final java.util.Map<String, Long> seenAt = Collections.synchronizedMap(new java.util.HashMap<>());
     private String pdfPkg = "com.adobe.reader";
 
     // Datei ins Archiv legen und der Oberflaeche melden
-    private JSObject store(byte[] data, String name, String mime, String src) throws Exception {
+    private synchronized JSObject store(byte[] data, String name, String mime, String src) throws Exception {
         if (data == null || data.length == 0) {
             throw new Exception("Datei ist leer");
         }
@@ -668,8 +824,15 @@ public class LohnPlugin extends Plugin {
         String hash = sha1(data);
         String nm = cleanName(name, pdf);
         if ("portal".equals(src) && known.contains(hash)) {
-            toastUi("Schon im Archiv: " + nm);
+            Long seen = seenAt.get(hash);
+            if (seen == null || System.currentTimeMillis() - seen > 60000) {
+                toastUi("Schon im Archiv: " + nm);
+            }
+            seenAt.put(hash, System.currentTimeMillis());
             return null;
+        }
+        if ("portal".equals(src)) {
+            seenAt.put(hash, System.currentTimeMillis());
         }
         File f = new File(dir(), System.currentTimeMillis() + "_" + nm);
         try (FileOutputStream fo = new FileOutputStream(f)) {
