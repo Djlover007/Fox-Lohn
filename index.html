@@ -520,8 +520,8 @@ function dtag(d,base,small){
   if(d==null||isNaN(d))return '';
   var pc=base?Math.round(d/Math.abs(base)*1000)/10:null;
   var cls=Math.abs(d)<0.005?'':(d>0?'up':'down');
-  var txt=(Math.abs(d)<0.005?'gleich':(d>0?'+':'−')+eur(Math.abs(d)))+(pc!=null&&Math.abs(d)>=0.005?' ('+(d>0?'+':'−')+String(Math.abs(pc)).replace('.',',')+' %)':'');
-  return '<span class="tag '+cls+'"'+(small?' style="font-size:12px;padding:2px 8px"':'')+'>'+(cls==='up'?'▲ ':cls==='down'?'▼ ':'')+txt+'</span>';
+  var txt=(Math.abs(d)<0.005?'gleich':(d>0?'+':'−')+eur(Math.abs(d)))+(pc!=null&&!small&&Math.abs(d)>=0.005?' ('+(d>0?'+':'−')+String(Math.abs(pc)).replace('.',',')+' %)':'');
+  return '<span class="tag '+cls+'" style="white-space:nowrap'+(small?';font-size:12px;padding:2px 8px':'')+'">'+(cls==='up'?'▲ ':cls==='down'?'▼ ':'')+txt+'</span>';
 }
 function renderYear(){
   var s=slips(),years={};s.forEach(function(e){years[e.y]=1;});
@@ -544,7 +544,7 @@ function renderYear(){
     h+='<div class="box"><b>'+yearSel+' im Vergleich zu '+py+'</b>';
     if(same.length){
       var dn=sn-psn;
-      h+='<div class="srow" style="background:var(--surface2)"><small>'+(full?'Ganzes Jahr':'Gleiche Monate ('+same.map(function(m){return MONK[m-1];}).join(', ')+')')+'</small>'+
+      h+='<div class="srow" style="background:var(--surface2)"><small>'+(full?'Ganzes Jahr':'Gleiche Monate ('+(same[same.length-1]-same[0]===same.length-1&&same.length>2?MONK[same[0]-1]+' – '+MONK[same[same.length-1]-1]:same.map(function(m){return MONK[m-1];}).join(', '))+')')+'</small>'+
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Netto <b>'+eur(sn)+'</b> <small>statt '+eur(psn)+'</small></span>'+dtag(dn,psn)+'</div>'+
         (nbB?'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Brutto <b>'+eur(sb)+'</b> <small>statt '+eur(psb)+'</small></span>'+dtag(sb-psb,psb)+'</div>':'')+
         '<b style="font-size:15px;color:'+(dn>=0?'var(--good)':'var(--bad)')+'">'+(Math.abs(dn)<0.005?'Genau gleich viel wie im Vorjahr.':(dn>0?'Du hast '+eur(dn)+' mehr netto bekommen.':'Du hast '+eur(-dn)+' weniger netto bekommen.'))+'</b></div>';
@@ -571,7 +571,7 @@ function renderYear(){
     h+='<div class="box"><b>Alle Jahre</b><div class="list">';
     ys.slice().sort(function(a,b){return a-b;}).forEach(function(y,i,arr){
       var st2=ystats(yearMap(s,y)),av=st2.nn?st2.n/st2.nn:null,prev=i?ystats(yearMap(s,arr[i-1])):null,pav=prev&&prev.nn?prev.n/prev.nn:null;
-      h+='<div class="srow line" style="background:var(--surface2)"><div><b>'+y+'</b><br><small>'+st2.nn+' Monate · '+eur(st2.n)+' netto</small></div><div style="text-align:right"><b>Ø '+(av!=null?eur(av):'–')+'</b><br>'+(av!=null&&pav!=null?dtag(av-pav,pav,true):'<small class="hint">–</small>')+'</div></div>';
+      h+='<div class="srow line" style="background:var(--surface2)"><div><b>'+y+'</b><br><small>'+st2.nn+' Monate · '+eur(st2.n)+' netto</small></div><div style="text-align:right;flex:none"><b style="white-space:nowrap">Ø '+(av!=null?eur(av):'–')+'</b><br>'+(av!=null&&pav!=null?dtag(av-pav,pav,true):'<small class="hint">erstes Jahr</small>')+'</div></div>';
     });
     h+='</div><small class="hint">Verglichen wird der Durchschnitt pro Monat, weil nicht jedes Jahr alle 12 Abrechnungen hat.</small></div>';
   }
