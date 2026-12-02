@@ -5,6 +5,8 @@
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0",
+    "jspdf": "2.5.2",
+    "jszip": "3.10.1",
     "pdfjs-dist": "3.11.174"
   },
   "devDependencies": {

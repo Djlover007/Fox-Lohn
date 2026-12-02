@@ -23,7 +23,7 @@ const pkg = (fs.readFileSync(generated, 'utf8').match(/^\s*package\s+([\w.]+)\s*
 if (!pkg) fail('Paketname nicht lesbar');
 console.log('Android-Paket: ' + pkg);
 
-for (const f of ['MainActivity.java', 'LohnPlugin.java', 'UpdatePlugin.java']) {
+for (const f of ['MainActivity.java', 'LohnPlugin.java', 'UpdatePlugin.java', 'FoxReceiver.java', 'FoxWidget.java']) {
   const src = fs.readFileSync(f, 'utf8').replace(/^\s*package\s+[\w.]+\s*;/m, 'package ' + pkg + ';');
   fs.writeFileSync(path.join(dir, f), src);
   console.log('kopiert: ' + f);
@@ -35,7 +35,9 @@ let xml = fs.readFileSync(manifest, 'utf8');
 const perms = [
   '<uses-permission android:name="android.permission.INTERNET" />',
   '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
-  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />'
+  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />',
+  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'
 ];
 const missing = perms.filter(p => !xml.includes(p.match(/android:name="([^"]+)"/)[1]));
 if (missing.length) xml = xml.replace('</manifest>', missing.map(p => '    ' + p + '\n').join('') + '</manifest>');
@@ -56,13 +58,55 @@ if (!xml.includes('foxupdate')) {
     '    </provider>\n    </application>');
   console.log('Dateifreigabe eingetragen');
 }
+if (!xml.includes('.FoxWidget')) {
+  xml = xml.replace('</application>',
+    '    <receiver android:name=".FoxWidget" android:exported="true" android:label="Fox Lohn">\n' +
+    '        <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>\n' +
+    '        <meta-data android:name="android.appwidget.provider" android:resource="@xml/fox_widget_info" />\n' +
+    '    </receiver>\n' +
+    '    <receiver android:name=".FoxReceiver" android:exported="true">\n' +
+    '        <intent-filter>\n' +
+    '            <action android:name="android.intent.action.BOOT_COMPLETED" />\n' +
+    '            <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n' +
+    '        </intent-filter>\n' +
+    '    </receiver>\n    </application>');
+  console.log('Widget und Erinnerung eingetragen');
+}
 if (!xml.includes('requestLegacyExternalStorage')) xml = xml.replace('<application', '<application\n        android:requestLegacyExternalStorage="true"');
 fs.writeFileSync(manifest, xml);
 
 const res = path.join('android', 'app', 'src', 'main', 'res');
 fs.mkdirSync(path.join(res, 'xml'), { recursive: true });
 fs.writeFileSync(path.join(res, 'xml', 'fox_paths.xml'),
-  '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <cache-path name="update" path="." />\n    <external-path name="ext" path="." />\n    <files-path name="lohn" path="lohn/" />\n</paths>\n');
+  '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <cache-path name="update" path="." />\n    <external-path name="ext" path="." />\n    <files-path name="lohn" path="lohn/" />\n    <files-path name="export" path="export/" />\n</paths>\n');
+
+// ---- Widget-Layout ----
+fs.mkdirSync(path.join(res, 'layout'), { recursive: true });
+fs.mkdirSync(path.join(res, 'drawable'), { recursive: true });
+fs.writeFileSync(path.join(res, 'drawable', 'fox_widget_bg.xml'),
+  '<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n' +
+  '    <solid android:color="#F2111114" />\n    <corners android:radius="22dp" />\n</shape>\n');
+fs.writeFileSync(path.join(res, 'layout', 'fox_widget.xml'),
+  '<?xml version="1.0" encoding="utf-8"?>\n' +
+  '<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root"\n' +
+  '    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"\n' +
+  '    android:gravity="center_vertical" android:padding="14dp" android:background="@drawable/fox_widget_bg">\n' +
+  '    <TextView android:id="@+id/w_title" android:layout_width="wrap_content" android:layout_height="wrap_content"\n' +
+  '        android:textColor="#B8B8C2" android:textSize="12sp" android:maxLines="1" android:text="Fox Lohn" />\n' +
+  '    <TextView android:id="@+id/w_value" android:layout_width="wrap_content" android:layout_height="wrap_content"\n' +
+  '        android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" android:maxLines="1" android:text="–" />\n' +
+  '    <TextView android:id="@+id/w_sub" android:layout_width="wrap_content" android:layout_height="wrap_content"\n' +
+  '        android:textColor="#F57C1F" android:textSize="12sp" android:maxLines="2" android:text="" />\n' +
+  '</LinearLayout>\n');
+fs.writeFileSync(path.join(res, 'xml', 'fox_widget_info.xml'),
+  '<?xml version="1.0" encoding="utf-8"?>\n' +
+  '<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"\n' +
+  '    android:minWidth="180dp" android:minHeight="80dp" android:targetCellWidth="3" android:targetCellHeight="1"\n' +
+  '    android:updatePeriodMillis="0" android:initialLayout="@layout/fox_widget" android:resizeMode="horizontal|vertical"\n' +
+  '    android:widgetCategory="home_screen" android:description="@string/fox_widget_desc" />\n');
+fs.mkdirSync(path.join(res, 'values'), { recursive: true });
+fs.writeFileSync(path.join(res, 'values', 'fox_strings.xml'),
+  '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="fox_widget_desc">Letzte Lohnabrechnung auf einen Blick</string>\n</resources>\n');
 
 // ---- Fester Signierschluessel (sonst lehnt Android jedes Update ab) ----
 const gradle = path.join('android', 'app', 'build.gradle');

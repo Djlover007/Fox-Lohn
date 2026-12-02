@@ -285,7 +285,7 @@ function fetchT(u,o,ms){var c=new AbortController();var t=setTimeout(function(){
 var tT;function toast(m,ms){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){t.classList.remove('on');},ms||3800);}
 
 var ADOBE='com.adobe.reader';
-var set=Object.assign({delDl:true,adobe:true,autoOpen:true,url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
+var set=Object.assign({rem:false,remDay:31,remHour:18,wNum:true,delDl:true,adobe:true,autoOpen:true,url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
 var arch=load('lo-arch',[]);
 var cmpSel=null;
 var tab='home', yearSel=null, newSince=[], selMode=false, sel={};
@@ -401,13 +401,13 @@ var rules=load('lo-rules',{});
 (function(){var ch=false;['netto','brutto'].forEach(function(f){var r=rules[f];if(r&&r.oe==null){r.oe=0;delete r.occ;ch=true;}});if(ch)save('lo-rules',rules);})();
 function normLabel(l){return String(l).replace(AMT,' ').replace(/[\d.,:;%€\/()*+=_-]+/g,' ').toLowerCase().replace(/\s+/g,' ').trim().slice(0,60);}
 function lineAmounts(l){return (l.match(AMT)||[]).map(deNum).filter(function(n){return !isNaN(n);});}
-function ruleAmount(lines,r){
+function ruleAmount(lines,r,f){
   if(!r||!r.label)return null;var occ=0,end=r.oe!=null,want=end?r.oe:(r.occ||0);
   for(var j=0;j<lines.length;j++){
     var i=end?lines.length-1-j:j;
     var nl=normLabel(lines[i]);
     if(nl&&(nl===r.label||nl.indexOf(r.label)>=0||(nl.length>=4&&r.label.indexOf(nl)>=0))){
-      var a=lineAmounts(lines[i]);
+      var a=tokensFor(f,lines[i]);
       if(!a.length)continue;
       if(occ++<want)continue;
       return a[a.length===r.n&&r.k<a.length?r.k:a.length-1];
@@ -415,6 +415,79 @@ function ruleAmount(lines,r){
   }
   return null;
 }
+/* ---------- weitere Werte: Abzüge, Zulagen, Stunden, Urlaub ---------- */
+var XF=[
+  {k:'lst',t:'Lohnsteuer',g:'ded',re:/lohnsteuer|\blst\b/,ex:/brutto|bescheinigung|klasse|stkl|tage|id-?nr|identifikation|freibetrag|pauschal/},
+  {k:'kist',t:'Kirchensteuer',g:'ded',re:/kirchensteuer|\bkist\b|\bki\.? ?st\b/,ex:/brutto|merkmal|konf/},
+  {k:'soli',t:'Solidaritätszuschlag',g:'ded',re:/solidarit|\bsoli\b|\bsolz\b/,ex:/brutto/},
+  {k:'kv',t:'Krankenversicherung',g:'ded',re:/kv[- ]?beitrag|krankenvers|\bkv\b/,ex:/brutto|nummer|kasse:|zusatzbeitrag.*%|privat/},
+  {k:'rv',t:'Rentenversicherung',g:'ded',re:/rv[- ]?beitrag|rentenvers|\brv\b/,ex:/brutto|nummer/},
+  {k:'av',t:'Arbeitslosenversicherung',g:'ded',re:/av[- ]?beitrag|arbeitslosenvers|\bav\b/,ex:/brutto|nummer/},
+  {k:'pv',t:'Pflegeversicherung',g:'ded',re:/pv[- ]?beitrag|pflegevers|\bpv\b/,ex:/brutto|nummer|zuschlag kinderlos.*%/},
+  {k:'schicht',t:'Schichtzulage',g:'zul',re:/schicht/,ex:/schichtplan|modell/},
+  {k:'nacht',t:'Nachtzuschlag',g:'zul',re:/\bnacht/,ex:/weihnacht/},
+  {k:'sonn',t:'Sonn-/Feiertag',g:'zul',re:/sonntag|feiertag|so\.? ?\/ ?fe|sonn-|feiert/},
+  {k:'ueber',t:'Überstunden (€)',g:'zul',re:/überstund|ueberstund|mehrarbeit|überst\.|mehrstunden/},
+  {k:'sonder',t:'Sonderzahlung',g:'zul',re:/weihnacht|urlaubsgeld|sonderzahlung|jahressonder|einmalzahlung|prämie|praemie|nachzahlung|inflationsausgleich|t-?zug|tarifl.{0,12}zusatz|gratifikation|13\.? ?monat/},
+  {k:'std',t:'Stunden',g:'std',type:'h'},
+  {k:'ustd',t:'Überstunden (Std.)',g:'std',type:'h'},
+  {k:'url',t:'Resturlaub (Tage)',g:'url',type:'d'}
+];
+var XK={};XF.forEach(function(f){XK[f.k]=f;});
+var EXG=/jahr|kumul|bisher|lfd\.? ?j|ytd|summe.*vorjahr/;
+function amountsNoPct(l){var out=[],re=/-?\d{1,3}(?:\.\d{3})*,\d{2}-?(?!\s*%)|-?\d+,\d{2}-?(?!\s*%)/g,m;while((m=re.exec(l))){out.push(deNum(m[0]));}return out.filter(function(n){return !isNaN(n);});}
+function lineNums(l){var out=[],re=/\d+(?:,\d{1,2})?/g,m;while((m=re.exec(l))){var n=parseFloat(m[0].replace(',','.'));if(!isNaN(n))out.push(n);}return out;}
+function tokensFor(f,l){return f&&f.type?lineNums(l):lineAmounts(l);}
+function fmtF(k,v){if(v==null||isNaN(v))return '–';var f=XK[k];if(f&&f.type==='h')return String(Math.round(v*100)/100).replace('.',',')+' Std.';if(f&&f.type==='d')return String(Math.round(v*10)/10).replace('.',',')+' Tage';return eur(v);}
+function moneyX(lines,f,brutto,netto,colOff){
+  var sum=0,hit=false,cap=brutto||netto*2.5||100000;
+  for(var i=0;i<lines.length;i++){
+    var low=lines[i].toLowerCase();
+    if(!f.re.test(low)||(f.ex&&f.ex.test(low))||EXG.test(low))continue;
+    if(f.g==='ded'&&/netto|auszahlung/.test(low))continue;
+    var a=amountsNoPct(lines[i]).map(Math.abs).filter(function(n){return n>=0.5&&n<cap;});
+    if(!a.length)continue;
+    var v;
+    if(f.g==='ded')v=Math.min.apply(null,a);
+    else{var off=colOff||0;v=a.length>off?a[a.length-1-off]:a[a.length-1];if(off===0&&a.length>1&&brutto&&v>brutto*0.5)v=a[a.length-2];}
+    if(f.g==='ded'){return v;}
+    sum+=v;hit=true;
+  }
+  return hit?Math.round(sum*100)/100:null;
+}
+function hoursX(lines,re){
+  for(var i=0;i<lines.length;i++){
+    var low=lines[i].toLowerCase();if(!re.test(low)||EXG.test(low))continue;
+    var m=low.match(/(\d{1,3}(?:,\d{1,2})?)\s*(?:std\.?|stunden|h)\b/);
+    if(m){var n=parseFloat(m[1].replace(',','.'));if(n>0&&n<400)return n;}
+  }
+  return null;
+}
+function urlaubX(lines){
+  for(var i=0;i<lines.length;i++){
+    var low=lines[i].toLowerCase();
+    if(!/resturlaub|rest[- ]?urlaub|urlaub.{0,20}rest|urlaubsanspruch.{0,10}rest|offener urlaub/.test(low))continue;
+    var n=lineNums(low).filter(function(x){return x>=0&&x<80;});
+    if(n.length)return n[n.length-1];
+  }
+  return null;
+}
+function extractX(lines,r){
+  var x={};
+  XF.forEach(function(f){
+    var rv=rules[f.k]?ruleAmount(lines,rules[f.k],f):null;
+    if(rv!=null){x[f.k]=rv;return;}
+    var v=null;
+    if(f.g==='ded'||f.g==='zul')v=moneyX(lines,f,r.brutto,r.netto,r.colOff);
+    else if(f.k==='std')v=hoursX(lines,/stundenlohn|grundlohn|arbeitsstunden|anwesenheit|ist[- ]?stunden|bezahlte stunden|lohnstunden|\bstd\.?\s*lohn/);
+    else if(f.k==='ustd')v=hoursX(lines,/überstund|ueberstund|mehrarbeit|mehrstunden/);
+    else if(f.k==='url')v=urlaubX(lines);
+    if(v!=null)x[f.k]=v;
+  });
+  return x;
+}
+function getV(e,k){return k==='netto'||k==='brutto'?e[k]:(e.x||{})[k];}
+function setV(e,k,v){if(k==='netto'||k==='brutto')e[k]=v;else{e.x=e.x||{};if(v==null)delete e.x[k];else e.x[k]=v;}}
 function parseSlip(lines,name){
   var all=lines.join('\n').toLowerCase(),r={kind:'slip'};
   if(/lohnsteuerbescheinigung/.test(all)&&!/auszahlung/.test(all)){
@@ -426,6 +499,10 @@ function parseSlip(lines,name){
   var rn=ruleAmount(lines,rules.netto),rb=ruleAmount(lines,rules.brutto);
   r.netto=rn!=null?rn:findAmount(lines,[/auszahlungsbetrag/,/auszahlung/,/überweisung|ueberweisung/,/netto[- ]?(verdienst|bezug|bezüge|betrag|lohn|entgelt)/,/\bnetto\b/],/abzug|abzüge|brutto/,true);
   r.brutto=rb!=null?rb:findBrutto(lines,r.netto);
+  // Spalten-Aufbau am Brutto erkennen: steht rechts vom Monatswert noch eine Jahresspalte?
+  r.colOff=0;
+  if(r.brutto!=null)for(var bi=0;bi<lines.length;bi++){if(!/brutto/i.test(lines[bi]))continue;var ba=amountsNoPct(lines[bi]),ix=ba.indexOf(r.brutto);if(ix>=0){r.colOff=ba.length-1-ix;break;}}
+  r.x=extractX(lines,r);
   if(rn!=null||rb!=null)return r;
   if(!p&&r.netto==null&&r.brutto==null&&!/lohn|gehalt|entgelt|abrechnung|brutto|netto/.test(all))r.kind='doc';
   return r;
@@ -436,6 +513,7 @@ async function analyze(e,force){
     var doc=await openDoc(e),lines=await docLines(doc);doc.destroy();
     var r=parseSlip(lines,e.name);
     if(force||!e.edited){e.kind=r.kind;if(r.m)e.m=r.m;if(r.y)e.y=r.y;if(r.netto!=null)e.netto=r.netto;if(r.brutto!=null)e.brutto=r.brutto;e.auto=true;}
+    if(r.x){var man=e.man||{},nx={};Object.keys(e.x||{}).forEach(function(k){if(man[k]&&!force)nx[k]=e.x[k];});Object.keys(r.x).forEach(function(k){if(!man[k]||force)nx[k]=r.x[k];});e.x=nx;}
     e.scanned=true;
     e.locked=false;
   }catch(x){if(isPwErr(x)){e.locked=true;e.scanned=false;}else{e.scanned=true;e.err=errText(x).slice(0,120);}}
@@ -473,7 +551,7 @@ async function reconcile(){
 /* ================= Ansichten ================= */
 function go(t){if(t!=='arch'){selMode=false;sel={};}tab=t;save('lo-tab',t);Array.prototype.forEach.call(document.querySelectorAll('.bnav button'),function(b){if(b.dataset.tab===t)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});render();$('#main').scrollTop=0;}
 document.getElementById('bnav').addEventListener('click',function(e){var b=e.target.closest('button[data-tab]');if(b)go(b.dataset.tab);});
-function render(){if(tab==='arch')renderArch();else if(tab==='year')renderYear();else renderHome();}
+function render(){if(tab==='arch')renderArch();else if(tab==='year')renderYear();else renderHome();updateWidget();}
 
 function itemHtml(e){
   var sub=[];
@@ -488,6 +566,26 @@ function itemHtml(e){
     '<div class="tx"><b>'+esc(title(e))+'</b><small>'+esc(sub.join(' · '))+'</small></div>'+
     (e.kind==='slip'&&e.netto!=null?'<div class="amt">'+eur(e.netto)+'</div>':(e.kind==='slip'&&!(e.m&&e.y)?'<span class="tag warn">prüfen</span>':''))+'</button>';
 }
+function median(a){if(!a.length)return null;var b=a.slice().sort(function(x,y){return x-y;}),m=Math.floor(b.length/2);return b.length%2?b[m]:(b[m-1]+b[m])/2;}
+// Auffällig: Netto weicht mehr als 12 % vom Median der 12 Monate davor ab
+function outlier(e){
+  if(!e||e.netto==null||!e.y||!e.m)return null;
+  var k=e.y*12+e.m,prev=slips().filter(function(x){var kk=x.y*12+x.m;return x.id!==e.id&&x.netto!=null&&kk<k&&kk>=k-12&&!((x.x||{}).sonder>0);}).map(function(x){return x.netto;});
+  if(prev.length<3)return null;
+  var md=median(prev),d=e.netto-md;
+  if(Math.abs(d)<=md*0.12)return null;
+  var so=(e.x||{}).sonder;
+  return {d:d,med:md,why:so>0?'Sonderzahlung '+eur(so):(d>0?'ungewöhnlich hoch':'ungewöhnlich niedrig')};
+}
+function missingMonths(){
+  var s=slips();if(!s.length)return [];
+  var have={};s.forEach(function(e){have[e.y*12+e.m-1]=1;});
+  var first=Math.min.apply(null,Object.keys(have).map(Number)),now=new Date(),cur=now.getFullYear()*12+now.getMonth();
+  var lastExp=have[cur]?cur:cur-1,out=[];
+  for(var k=first;k<=lastExp;k++)if(!have[k])out.push({y:Math.floor(k/12),m:k%12+1});
+  return out;
+}
+var XCOL={netto:'var(--accent)',lst:'#5b6ee1',kist:'#8a7fd6',soli:'#b7a8f0',kv:'#2f9e8f',rv:'#d9534f',av:'#e0a526',pv:'#6bb26b',rest:'#9a948c'};
 function renderHome(){
   var s=slips(),last=s[0],prev=s[1];
   var h='<div class="view">'+
@@ -499,7 +597,13 @@ function renderHome(){
     h+='<p class="lbl" style="margin:4px 0 -6px">Letzte Abrechnung</p><button class="last" data-act="view" data-id="'+last.id+'">'+
       '<span class="mon">'+esc(MON[last.m-1]+' '+last.y)+'</span><span class="net">'+(last.netto!=null?eur(last.netto):'Netto prüfen')+'</span>'+
       '<span class="sub">'+(last.brutto!=null?'<span class="tag">Brutto '+eur(last.brutto)+'</span>':'')+
-      (diff!=null?'<span class="tag '+(diff>=0?'up':'down')+'">'+(diff>=0?'+':'−')+eur(Math.abs(diff))+' zu '+MONK[prev.m-1]+'</span>':'')+'</span></button>';
+      (diff!=null?'<span class="tag '+(diff>=0?'up':'down')+'">'+(diff>=0?'+':'−')+eur(Math.abs(diff))+' zu '+MONK[prev.m-1]+'</span>':'')+
+      ((last.x||{}).std!=null?'<span class="tag">'+fmtF('std',last.x.std)+'</span>':'')+'</span>'+
+      (function(){var o=outlier(last);return o?'<span class="sub"><span class="tag '+((last.x||{}).sonder>0?'up':'warn')+'">'+((last.x||{}).sonder>0?'★ ':'⚠ ')+esc(o.why)+' · '+(o.d>0?'+':'−')+eur(Math.abs(o.d))+' zum üblichen Netto</span></span>':'';})()+'</button>';
+    var ul=s.filter(function(e){return (e.x||{}).url!=null;})[0];
+    if(ul)h+='<div class="box" style="flex-direction:row;align-items:center;justify-content:space-between"><div><b>Resturlaub</b><br><small class="hint">laut Abrechnung '+MONK[ul.m-1]+' '+ul.y+'</small></div><b style="font:800 24px/1 var(--font-display)">'+fmtF('url',ul.x.url)+'</b></div>';
+    var miss=missingMonths();
+    if(miss.length)h+='<div class="box"><b>'+(miss.length===1?'1 Abrechnung fehlt':miss.length+' Abrechnungen fehlen')+'</b><small class="hint">'+miss.slice(-12).reverse().map(function(x){return MONK[x.m-1]+' '+x.y;}).join(', ')+(miss.length>12?' und ältere':'')+'</small><button class="btn sm pri" data-act="portal">'+ic('portal')+'Im Portal holen</button></div>';
   }
   var open=arch.filter(function(e){return e.kind==='slip'&&!(e.m&&e.y);});
   if(open.length)h+='<div class="box"><b>'+open.length+' '+(open.length===1?'Datei braucht':'Dateien brauchen')+' einen Monat</b><small class="hint">Fox Lohn konnte den Monat nicht sicher erkennen. Tippe drauf und trag ihn ein.</small><div class="list">'+open.slice(0,3).map(itemHtml).join('')+'</div></div>';
@@ -541,6 +645,41 @@ function dtag(d,base,small){
   var txt=(Math.abs(d)<0.005?'gleich':(d>0?'+':'−')+eur(Math.abs(d)))+(pc!=null&&!small&&Math.abs(d)>=0.005?' ('+(d>0?'+':'−')+String(Math.abs(pc)).replace('.',',')+' %)':'');
   return '<span class="tag '+cls+'" style="white-space:nowrap'+(small?';font-size:12px;padding:2px 8px':'')+'">'+(cls==='up'?'▲ ':cls==='down'?'▼ ':'')+txt+'</span>';
 }
+function ins0(bym){return Object.keys(bym).some(function(k){return outlier(bym[k]);});}
+function sumX(bym,k,onlyB){var t=0,n=0;Object.keys(bym).forEach(function(m){var e=bym[m];if(onlyB&&e.brutto==null)return;var v=getV(e,k);if(v!=null){t+=v;n++;}});return n?{t:Math.round(t*100)/100,n:n}:null;}
+function dedBox(bym,pm,py){
+  var keys=XF.filter(function(f){return f.g==='ded'&&sumX(bym,f.k,true);});
+  var B=sumX(bym,'brutto');if(!keys.length||!B)return '';
+  var N=sumX(bym,'netto',true),parts=[];
+  if(N)parts.push({k:'netto',t:'Netto (dein Geld)',v:N.t});
+  keys.forEach(function(f){parts.push({k:f.k,t:f.t,v:sumX(bym,f.k,true).t});});
+  var used=parts.reduce(function(a,p){return a+p.v;},0),rest=Math.round((B.t-used)*100)/100;
+  if(rest>B.t*0.005)parts.push({k:'rest',t:'Sonstiges (z. B. VWL, Abzüge)',v:rest});
+  var PB=pm?sumX(pm,'brutto'):null;
+  var h='<div class="box"><b>Wohin geht dein Brutto?</b><small class="hint">'+B.n+' Monate · Brutto '+eur(B.t)+'</small>'+
+    '<div style="display:flex;height:22px;border-radius:8px;overflow:hidden;background:var(--surface2)">'+parts.map(function(p){return '<i title="'+esc(p.t)+'" style="width:'+(p.v/B.t*100)+'%;background:'+(XCOL[p.k]||'#999')+'"></i>';}).join('')+'</div><div class="list" style="gap:4px">';
+  parts.forEach(function(p){
+    var pc=p.v/B.t*100,cmp='';
+    if(PB){var pv=p.k==='rest'?null:sumX(pm,p.k,true);if(pv){var ppc=pv.t/PB.t*100,dd=Math.round((pc-ppc)*10)/10;cmp='<small style="color:'+(Math.abs(dd)<0.05?'var(--muted)':((p.k==='netto')===(dd>0)?'var(--good)':'var(--bad)'))+'">'+(Math.abs(dd)<0.05?'wie '+py:(dd>0?'+':'−')+String(Math.abs(dd)).replace('.',',')+' Pkt. zu '+py)+'</small>';}}
+    h+='<div style="display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;font-size:14px"><i style="width:12px;height:12px;border-radius:4px;background:'+(XCOL[p.k]||'#999')+'"></i><span>'+esc(p.t)+'<br>'+cmp+'</span><span style="text-align:right"><b>'+eur(p.v)+'</b><br><small class="hint">'+String(Math.round(pc*10)/10).replace('.',',')+' %</small></span></div>';
+  });
+  return h+'</div><small class="hint">Prozent vom Brutto. Falsch erkannt? Abrechnung öffnen › Ändern › Werte in der PDF zeigen.</small></div>';
+}
+function zulBox(bym,pm,py){
+  var cols=XF.filter(function(f){return (f.g==='zul'||f.g==='std')&&sumX(bym,f.k);});
+  if(!cols.length)return '';
+  var h='<div class="box"><b>Zulagen und Stunden</b><div style="overflow-x:auto;margin:0 -4px"><table style="border-collapse:collapse;font-size:13px;width:100%;white-space:nowrap"><thead><tr><th></th>'+
+    cols.map(function(f){return '<th style="text-align:right;padding:6px;color:var(--muted)">'+esc(f.t.replace(' (€)','').replace(' (Std.)',' Std.'))+'</th>';}).join('')+'</tr></thead><tbody>';
+  function cell(v,f,b){return '<td style="text-align:right;padding:6px;'+(b?'font-weight:800':'')+'">'+(v==null?'–':(f.type?String(Math.round(v*100)/100).replace('.',','):eur(v).replace(/\s?€/,'')))+'</td>';}
+  for(var m=1;m<=12;m++){var e=bym[m];if(!e)continue;var any=cols.some(function(f){return getV(e,f.k)!=null;});if(!any)continue;
+    h+='<tr style="border-top:1px solid var(--line)"><td style="padding:6px;font-weight:700;color:var(--muted)">'+MONK[m-1]+'</td>'+cols.map(function(f){return cell(getV(e,f.k),f);}).join('')+'</tr>';}
+  h+='<tr style="border-top:2px solid var(--line)"><td style="padding:6px;font-weight:800">Summe</td>'+cols.map(function(f){var t=sumX(bym,f.k);return cell(t?t.t:null,f,true);}).join('')+'</tr>';
+  if(pm){
+    h+='<tr><td style="padding:6px;color:var(--muted)">'+py+'</td>'+cols.map(function(f){var t=sumX(pm,f.k);return cell(t?t.t:null,f);}).join('')+'</tr>';
+    h+='<tr><td style="padding:6px;color:var(--muted)">Ø/Monat Δ</td>'+cols.map(function(f){var a=sumX(bym,f.k),b=sumX(pm,f.k);if(!a||!b)return '<td style="text-align:right;padding:6px">–</td>';var d=a.t/a.n-b.t/b.n;return '<td style="text-align:right;padding:6px;font-weight:700;color:'+(d>=0?'var(--good)':'var(--bad)')+'">'+(d>=0?'+':'−')+(f.type?String(Math.round(Math.abs(d)*10)/10).replace('.',','):eur(Math.abs(d)).replace(/\s?€/,''))+'</td>';}).join('')+'</tr>';
+  }
+  return h+'</tbody></table></div><small class="hint">Beträge in € (Stunden in Std.). Werte in der PDF antippen, um falsch erkannte Spalten zu korrigieren.</small></div>';
+}
 function renderYear(){
   var s=slips(),years={};s.forEach(function(e){years[e.y]=1;});
   var ys=Object.keys(years).map(Number).sort(function(a,b){return b-a;});
@@ -581,12 +720,15 @@ function renderYear(){
     var tr='<div class="tr"'+(pm?' style="height:26px;display:flex;flex-direction:column;gap:3px;background:none"':'')+'>'+
       (pm?'<div style="height:14px;border-radius:5px;background:var(--surface2);overflow:hidden"><i style="width:'+w+'%"></i></div><div style="height:9px;border-radius:4px;background:var(--surface2);overflow:hidden"><i style="width:'+pw+'%;background:var(--muted);opacity:.45"></i></div>':'<i style="width:'+w+'%"></i>')+'</div>';
     var d=e&&pe&&e.netto!=null&&pe.netto!=null?e.netto-pe.netto:null;
-    var val=e?(e.netto!=null?eur(e.netto):'prüfen'):'fehlt';
+    var ol=e?outlier(e):null;
+    var val=e?((ol?((e.x||{}).sonder>0?'★ ':'⚠ '):'')+(e.netto!=null?eur(e.netto):'prüfen')):'fehlt';
     var em='<em>'+val+(d!=null?'<br><small style="font-weight:600;color:'+(d>=0?'var(--good)':'var(--bad)')+'">'+(d>=0?'+':'−')+eur(Math.abs(d))+'</small>':'')+'</em>';
     if(e)h+='<button class="bar" data-act="view" data-id="'+e.id+'"><span>'+MONK[m-1]+'</span>'+tr+em+'</button>';
     else h+='<div class="bar none"><span>'+MONK[m-1]+'</span>'+tr+em+'</div>';
   }
-  h+='</div></div>';
+  h+='</div>'+(ins0(bym)?'<small class="hint">★ Sonderzahlung · ⚠ weicht mehr als 12 % vom üblichen Netto ab</small>':'')+'</div>';
+  h+=dedBox(bym,pm,py)+zulBox(bym,pm,py);
+  h+='<button class="btn wide" data-act="stb" data-y="'+yearSel+'">'+ic('share')+'Paket für den Steuerberater '+yearSel+'</button>';
   if(ys.length>1){
     var asc=ys.slice().sort(function(a,b){return a-b;}),all=asc.map(function(y){var t=ystats(yearMap(s,y));return {y:y,st:t,av:t.nn?t.n/t.nn:null,ab:t.nb?t.b/t.nb:null};});
     var amax=Math.max.apply(null,all.map(function(x){return x.av||0;})),amin=Math.min.apply(null,all.filter(function(x){return x.av!=null;}).map(function(x){return x.av;}));
@@ -692,40 +834,44 @@ function editSheet(e){
     '<div class="two"><div class="fld"><label for="en">Netto (Auszahlung) €</label><input type="text" id="en" inputmode="decimal" value="'+esc(num(e.netto))+'" placeholder="0,00"></div>'+
     '<div class="fld"><label for="eb">Brutto €</label><input type="text" id="eb" inputmode="decimal" value="'+esc(num(e.brutto))+'" placeholder="0,00"></div></div>'+
     (e.auto&&!e.edited?'<small>Automatisch aus der PDF gelesen – bitte kurz vergleichen.</small>':'')+'</div>'+
+    '<details class="srow"><summary style="font-weight:700;cursor:pointer">Weitere Werte (Abzüge, Zulagen, Urlaub)</summary><div class="two" style="margin-top:10px">'+
+    XF.map(function(f){var v=(e.x||{})[f.k];return '<div class="fld"><label for="x_'+f.k+'">'+esc(f.t)+(f.type?'':' €')+'</label><input type="text" inputmode="decimal" id="x_'+f.k+'" value="'+(v==null?'':String(f.type?v:Number(v).toFixed(2)).replace('.',','))+'" placeholder="–"></div>';}).join('')+
+    '</div><small>Leer = nicht vorhanden. Was du hier änderst, überschreibt Fox Lohn beim Neu-Auslesen nicht.</small></details>'+
     '<button class="btn pri wide" data-act="esave" data-id="'+e.id+'">'+ic('check')+'Speichern</button>'+
-    (e.pdf?'<button class="btn wide" data-act="pick" data-id="'+e.id+'" data-f="netto">'+ic('edit')+'Netto/Brutto in der PDF zeigen</button><button class="btn wide" data-act="erescan" data-id="'+e.id+'">Nochmal aus der PDF lesen</button>':'')+
+    (e.pdf?'<button class="btn wide" data-act="pick" data-id="'+e.id+'" data-f="netto">'+ic('edit')+'Werte in der PDF zeigen</button><button class="btn wide" data-act="erescan" data-id="'+e.id+'">Nochmal aus der PDF lesen</button>':'')+
     '<button class="btn wide" data-act="edel" data-id="'+e.id+'" style="color:var(--bad)">'+ic('trash')+'Löschen</button>'+
     '<button class="btn wide" data-act="close">Abbrechen</button>');
 }
 var pickLines=null;
+var PF=[{k:'netto',t:'Netto / Auszahlung'},{k:'brutto',t:'Brutto'}].concat(XF.map(function(f){return {k:f.k,t:f.t};}));
+function pfName(k){for(var i=0;i<PF.length;i++)if(PF[i].k===k)return PF[i].t;return k;}
 async function pickSheet(e,field){
   if(!pickLines||pickLines.id!==e.id){
-    openSheet('<h3>Beträge in der PDF</h3><div class="srow"><span><span class="spin"></span> Lese die PDF …</span></div>');
+    openSheet('<h3>Werte in der PDF</h3><div class="srow"><span><span class="spin"></span> Lese die PDF …</span></div>');
     try{var d=await openDoc(e),ls=await docLines(d);d.destroy();pickLines={id:e.id,lines:ls};}
-    catch(x){openSheet('<h3>Beträge in der PDF</h3><div class="srow"><small>'+(isPwErr(x)?'Die PDF ist mit einem Kennwort geschützt. Öffne sie einmal in Fox Lohn und gib das Kennwort ein.':esc(errText(x)))+'</small></div><button class="btn wide" data-act="close">OK</button>');return;}
+    catch(x){openSheet('<h3>Werte in der PDF</h3><div class="srow"><small>'+(isPwErr(x)?'Die PDF ist mit einem Kennwort geschützt. Öffne sie einmal in Fox Lohn und gib das Kennwort ein.':esc(errText(x)))+'</small></div><button class="btn wide" data-act="close">OK</button>');return;}
   }
-  var rows='';
-  var lastPg=0,pages=pickLines.lines.page||[];
+  var f=XK[field],cur=getV(e,field),rows='',lastPg=0,pages=pickLines.lines.page||[];
   pickLines.lines.forEach(function(l,li){
-    var a=lineAmounts(l);if(!a.length)return;
+    var a=tokensFor(f,l);if(!a.length)return;
     if(pages[li]&&pages[li]!==lastPg&&pages[pages.length-1]>1){lastPg=pages[li];rows+='<p class="lbl" style="margin:8px 2px 0">Seite '+lastPg+'</p>';}
-    rows+='<div class="pr"><small>'+esc(l)+'</small><div class="chips">'+a.map(function(v,k){return '<button class="amtchip'+(e[field]===v?' cur':'')+'" data-act="pickv" data-id="'+e.id+'" data-f="'+field+'" data-li="'+li+'" data-k="'+k+'">'+eur(v)+'</button>';}).join('')+'</div></div>';
+    rows+='<div class="pr"><small>'+esc(l)+'</small><div class="chips">'+a.map(function(v,k){return '<button class="amtchip'+(cur===v?' cur':'')+'" data-act="pickv" data-id="'+e.id+'" data-f="'+field+'" data-li="'+li+'" data-k="'+k+'">'+(f&&f.type?String(v).replace('.',','):eur(v))+'</button>';}).join('')+'</div></div>';
   });
-  function fc(f,t){return '<button class="chip" data-act="pick" data-id="'+e.id+'" data-f="'+f+'" aria-pressed="'+(field===f)+'">'+t+'</button>';}
-  openSheet('<h3>Welche Zahl ist '+(field==='netto'?'dein Netto':'dein Brutto')+'?</h3>'+
-    '<div class="chips">'+fc('netto','Netto / Auszahlung')+fc('brutto','Brutto')+'</div>'+
-    '<small class="hint">Tippe auf den richtigen Betrag. Fox Lohn merkt sich die Stelle und liest sie künftig bei allen Abrechnungen dort aus.</small>'+
-    '<div class="pl">'+(rows||'<div class="srow"><small>In dieser PDF wurden keine Beträge gefunden.</small></div>')+'</div>'+
+  openSheet('<h3>Welche Zahl ist „'+esc(pfName(field))+'“?</h3>'+
+    '<div class="chips scroll" style="margin:0 -16px">'+PF.map(function(p){return '<button class="chip" data-act="pick" data-id="'+e.id+'" data-f="'+p.k+'" aria-pressed="'+(field===p.k)+'">'+esc(p.t)+'</button>';}).join('')+'</div>'+
+    '<small class="hint">Oben auswählen, was du einstellen willst, dann den richtigen Wert antippen. Fox Lohn merkt sich die Stelle für alle Abrechnungen.'+(cur!=null?' Jetzt erkannt: <b>'+fmtF(field,cur)+'</b>':'')+'</small>'+
+    (rules[field]?'<button class="btn sm" data-act="pickreset" data-id="'+e.id+'" data-f="'+field+'">Gemerkte Stelle vergessen</button>':'')+
+    '<div class="pl">'+(rows||'<div class="srow"><small>In dieser PDF wurden keine passenden Zahlen gefunden.</small></div>')+'</div>'+
     '<button class="btn wide" data-act="close">Fertig</button>');
 }
 async function pickValue(e,field,li,k){
-  var l=pickLines.lines[li],a=lineAmounts(l),v=a[k],lab=normLabel(l),occ=0;
-  for(var i=pickLines.lines.length-1;i>li;i--){var nl=normLabel(pickLines.lines[i]);if(lineAmounts(pickLines.lines[i]).length&&nl&&(nl===lab||nl.indexOf(lab)>=0||(nl.length>=4&&lab.indexOf(nl)>=0)))occ++;}
-  e[field]=v;
+  var f=XK[field],l=pickLines.lines[li],a=tokensFor(f,l),v=a[k],lab=normLabel(l),occ=0;
+  for(var i=pickLines.lines.length-1;i>li;i--){var nl=normLabel(pickLines.lines[i]);if(tokensFor(f,pickLines.lines[i]).length&&nl&&(nl===lab||nl.indexOf(lab)>=0||(nl.length>=4&&lab.indexOf(nl)>=0)))occ++;}
+  setV(e,field,v);if(e.man)delete e.man[field];
   if(lab){rules[field]={label:lab,k:k,n:a.length,oe:occ};save('lo-rules',rules);}
   saveArch();
-  toast((field==='netto'?'Netto':'Brutto')+' = '+eur(v)+(lab?' · gilt jetzt für alle Abrechnungen':''));
-  var todo=arch.filter(function(x){return x.pdf&&x.kind==='slip'&&x.id!==e.id&&!x.edited;});
+  toast(pfName(field)+' = '+fmtF(field,v)+(lab?' · gilt jetzt für alle Abrechnungen':''));
+  var todo=arch.filter(function(x){return x.pdf&&x.kind==='slip'&&x.id!==e.id;});
   for(var j=0;j<todo.length;j++)await analyze(todo[j]);
   render();pickSheet(e,field);
 }
@@ -753,6 +899,130 @@ function loginSheet(){
     '<button class="btn wide" data-act="close">Abbrechen</button>');
 }
 async function loadVer(){var P=plug('Updater');if(!P||appVer)return;try{var i=await P.info();appVer={code:Number(i.versionCode),name:String(i.versionName||'')};}catch(e){}}
+var remNext=0;
+async function applyReminder(ask){
+  if(!L)return;
+  try{var r=await L.setReminder({on:!!set.rem,day:set.remDay,hour:set.remHour});remNext=r.next||0;}catch(x){toast('Erinnerung nicht möglich: '+errText(x).slice(0,100));}
+  if(set.rem&&ask){try{await L.askNotify();}catch(x){}
+    setTimeout(async function(){try{var st=await L.notifyState();if(!st.enabled)toast('Mitteilungen für Fox Lohn sind aus – bitte in den Android-Einstellungen erlauben.',6000);}catch(x){}},5000);}
+}
+var wT=null;
+function updateWidget(){
+  if(!L)return;clearTimeout(wT);
+  wT=setTimeout(function(){
+    var s=slips(),e=s[0],p=s[1];
+    if(!e){try{L.updateWidget({title:'Fox Lohn',value:'–',sub:'Noch keine Abrechnung'});}catch(x){}return;}
+    var d=p&&e.netto!=null&&p.netto!=null?e.netto-p.netto:null;
+    var val=e.netto==null?'prüfen':(set.wNum?eur(e.netto):'•••• €');
+    var sub=set.wNum?(d!=null?(d>=0?'▲ +':'▼ −')+eur(Math.abs(d))+' zu '+MONK[p.m-1]:(e.brutto!=null?'Brutto '+eur(e.brutto):'')):'Tippen zum Öffnen';
+    try{L.updateWidget({title:'Netto '+MON[e.m-1]+' '+e.y,value:val,sub:sub});}catch(x){}
+  },600);
+}
+/* ---------- Bibliotheken bei Bedarf laden ---------- */
+var libP={};
+function lib(src,name){if(window[name])return Promise.resolve(window[name]);if(libP[src])return libP[src];
+  libP[src]=new Promise(function(res,rej){var sc=document.createElement('script');sc.src=src;sc.onload=function(){res(window[name]);};sc.onerror=function(){libP[src]=null;rej(new Error(src+' fehlt'));};document.head.appendChild(sc);});return libP[src];}
+function pad2(n){return (n<10?'0':'')+n;}
+function de2(v){return v==null?'':Number(v).toFixed(2).replace('.',',');}
+/* ---------- Steuerberater-Paket ---------- */
+function stbSheet(y){
+  var s=slips().filter(function(e){return e.y===y;}),ls=arch.filter(function(e){return e.kind==='lstb'&&e.y===y;});
+  var miss=missingMonths().filter(function(x){return x.y===y;});
+  openSheet('<h3>Paket für den Steuerberater '+y+'</h3>'+
+    '<div class="srow"><b>Inhalt</b><small>'+s.length+' Abrechnung'+(s.length===1?'':'en')+(ls.length?' · Lohnsteuerbescheinigung':' · <span style="color:var(--bad)">keine Lohnsteuerbescheinigung im Archiv</span>')+' · Übersicht als PDF · Tabelle (CSV, öffnet in Excel)</small>'+
+    (miss.length?'<small style="color:var(--bad)">Es fehlen: '+miss.map(function(x){return MONK[x.m-1];}).join(', ')+'</small>':'')+
+    (pdfPass?'<small>Die Abrechnungen bleiben kennwortgeschützt – sag deinem Steuerberater das PDF-Kennwort.</small>':'')+'</div>'+
+    '<button class="btn pri wide" data-act="stbgo" data-y="'+y+'" data-share="1">'+ic('share')+'Erstellen und senden</button>'+
+    '<button class="btn wide" data-act="stbgo" data-y="'+y+'" data-share="0">'+ic('down')+'Nur in Downloads speichern</button>'+
+    '<button class="btn wide" data-act="close">Abbrechen</button>');
+}
+function tableCols(rows){var cols=[{k:'brutto',t:'Brutto'},{k:'netto',t:'Netto'}];XF.forEach(function(f){if(!f.type&&rows.some(function(e){return getV(e,f.k)!=null;}))cols.push({k:f.k,t:f.t});});return cols;}
+async function summaryPdf(y,rows){
+  await lib('jspdf.umd.min.js','jspdf');
+  var J=window.jspdf.jsPDF,doc=new J({orientation:'landscape',unit:'mm',format:'a4'}),cols=tableCols(rows);
+  var short={brutto:'Brutto',netto:'Netto',lst:'Lohnsteuer',kist:'Kirchenst.',soli:'Soli',kv:'KV',rv:'RV',av:'AV',pv:'PV',schicht:'Schicht',nacht:'Nacht',sonn:'So./Feiert.',ueber:'Überstd.',sonder:'Sonderz.'};
+  doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('Lohnübersicht '+y,14,18);
+  doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(110);doc.text('Erstellt mit Fox Lohn am '+dateDE(Date.now())+' · Werte automatisch aus den Abrechnungen gelesen – maßgeblich sind die Original-PDFs.',14,24);
+  doc.setTextColor(20);
+  var x0=14,w0=28,avail=297-14-x0-w0,cw=Math.min(28,avail/cols.length),yy=34;
+  doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text('Monat',x0,yy);
+  cols.forEach(function(c,i){doc.text(short[c.k]||c.t,x0+w0+cw*(i+1)-1,yy,{align:'right'});});
+  doc.setDrawColor(200);doc.line(x0,yy+2,x0+w0+cw*cols.length,yy+2);yy+=8;doc.setFont('helvetica','normal');
+  var sums={};
+  rows.forEach(function(e){
+    doc.text(MON[e.m-1],x0,yy);
+    cols.forEach(function(c,i){var v=getV(e,c.k);if(v!=null)sums[c.k]=(sums[c.k]||0)+v;doc.text(v==null?'–':de2(v),x0+w0+cw*(i+1)-1,yy,{align:'right'});});
+    yy+=6.5;
+  });
+  doc.line(x0,yy-3.5,x0+w0+cw*cols.length,yy-3.5);yy+=2;doc.setFont('helvetica','bold');doc.text('Summe',x0,yy);
+  cols.forEach(function(c,i){doc.text(sums[c.k]!=null?de2(sums[c.k]):'–',x0+w0+cw*(i+1)-1,yy,{align:'right'});});
+  doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(110);
+  doc.text('Beträge in Euro. KV/RV/AV/PV = Kranken-, Renten-, Arbeitslosen-, Pflegeversicherung (Arbeitnehmeranteil).',14,200);
+  var s=doc.output('datauristring');return s.substring(s.indexOf(',')+1);
+}
+function summaryCsv(rows){
+  var cols=tableCols(rows),out=['Monat;'+cols.map(function(c){return c.t;}).join(';')];
+  rows.forEach(function(e){out.push(MON[e.m-1]+' '+e.y+';'+cols.map(function(c){return de2(getV(e,c.k));}).join(';'));});
+  return '﻿'+out.join('\r\n')+'\r\n';
+}
+async function buildStb(y,share){
+  if(!L){toast('Geht nur in der App.');return;}
+  closeSheet();toast('Erstelle das Paket …',8000);
+  try{
+    var JZ=await lib('jszip.min.js','JSZip'),zip=new JZ();
+    var rows=slips().filter(function(e){return e.y===y;}).sort(function(a,b){return a.m-b.m;});
+    var used={};
+    for(var i=0;i<rows.length;i++){var e=rows[i],r=await L.readFile({path:e.path}),nm='Abrechnungen '+y+'/'+y+'-'+pad2(e.m)+' '+MON[e.m-1];if(used[nm])nm+=' ('+(++used[nm])+')';else used[nm]=1;zip.file(nm+'.pdf',r.data,{base64:true});}
+    var ls=arch.filter(function(e){return e.kind==='lstb'&&e.y===y;});
+    for(var j=0;j<ls.length;j++){var r2=await L.readFile({path:ls[j].path});zip.file('Lohnsteuerbescheinigung '+y+(j?' ('+(j+1)+')':'')+'.pdf',r2.data,{base64:true});}
+    if(rows.length){zip.file('Übersicht '+y+'.pdf',await summaryPdf(y,rows),{base64:true});zip.file('Übersicht '+y+'.csv',summaryCsv(rows));}
+    var b64=await zip.generateAsync({type:'base64',compression:'DEFLATE'});
+    extOut=true;
+    var res=await L.exportFile({name:'Fox Lohn Steuerberater '+y+'.zip',data:b64,mime:'application/zip',share:!!share,toDl:true});
+    setTimeout(function(){extOut=false;},3000);
+    toast('Paket gespeichert unter '+res.dl,6000);
+  }catch(x){toast('Paket fehlgeschlagen: '+errText(x).slice(0,140),6000);}
+}
+/* ---------- Sicherung ---------- */
+async function backupMake(){
+  if(!L)return;toast('Erstelle die Sicherung …',8000);
+  try{
+    var JZ=await lib('jszip.min.js','JSZip'),zip=new JZ(),meta={app:'Fox Lohn',v:1,t:Date.now(),rules:rules,set:{},arch:[]};
+    ['url','adobe','autoOpen','copyDl','desktop','rem','remDay','remHour','wNum','autoUpd','delDl'].forEach(function(k){meta.set[k]=set[k];});
+    for(var i=0;i<arch.length;i++){var e=arch[i],m=JSON.parse(JSON.stringify(e));delete m.path;delete m.dlUri;delete m.dl;
+      try{var r=await L.readFile({path:e.path});m.file='dateien/'+e.id+'_'+String(e.name||'datei').replace(/[\\/:*?"<>|]/g,'_');zip.file(m.file,r.data,{base64:true});}catch(x){}
+      meta.arch.push(m);}
+    zip.file('fox-lohn.json',JSON.stringify(meta));
+    var b64=await zip.generateAsync({type:'base64',compression:'DEFLATE'}),d=new Date();
+    extOut=true;
+    var res=await L.exportFile({name:'Fox Lohn Sicherung '+d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'.zip',data:b64,mime:'application/zip',share:true,toDl:true});
+    setTimeout(function(){extOut=false;},3000);
+    toast('Sicherung gespeichert unter '+res.dl+' – am besten noch woanders hin senden (z. B. Mail, Google Drive).',7000);
+  }catch(x){toast('Sicherung fehlgeschlagen: '+errText(x).slice(0,140),6000);}
+}
+async function backupLoad(){
+  if(!L)return;extOut=true;
+  try{
+    var p=await L.pickFile({mime:'application/zip'});if(!p||!p.data)return;
+    toast('Spiele die Sicherung ein …',8000);
+    var JZ=await lib('jszip.min.js','JSZip'),zip=await JZ.loadAsync(p.data,{base64:true}),jf=zip.file('fox-lohn.json');
+    if(!jf){toast('Das ist keine Fox-Lohn-Sicherung.');return;}
+    var meta=JSON.parse(await jf.async('string')),n=0,skip=0;
+    for(var i=0;i<(meta.arch||[]).length;i++){
+      var m=meta.arch[i];
+      if(m.hash&&arch.some(function(x){return x.hash===m.hash;})){skip++;continue;}
+      var f=m.file?zip.file(m.file):null;if(!f)continue;
+      var st=await L.storeBytes({name:m.name||'Abrechnung.pdf',data:await f.async('base64')});
+      var e=Object.assign({},m,{id:uid(),path:st.path,hash:st.hash||m.hash,dl:'',dlUri:'',size:st.size});delete e.file;
+      arch.push(e);n++;
+    }
+    if(meta.rules&&!Object.keys(rules).length){rules=meta.rules;save('lo-rules',rules);}
+    if(meta.set)Object.keys(meta.set).forEach(function(k){if(meta.set[k]!==undefined)set[k]=meta.set[k];});
+    saveSet();sortArch();saveArch();render();applyReminder(false);
+    toast(n+' Datei'+(n===1?'':'en')+' eingespielt'+(skip?', '+skip+' waren schon da':'')+'. Anmeldedaten und PDF-Kennwort bitte neu eintragen.',7000);
+  }catch(x){toast('Einspielen fehlgeschlagen: '+errText(x).slice(0,140),6000);}
+  finally{setTimeout(function(){extOut=false;},2000);}
+}
 async function settingsSheet(){
   await loadVer();await loadLogin();
   openSheet('<h3>Einstellungen</h3>'+
@@ -771,9 +1041,23 @@ async function settingsSheet(){
     '<div class="srow line"><div><b>Im Portal abmelden</b><br><small>Löscht die Anmeldung im Portal-Fenster</small></div><button class="btn sm" data-act="logout">Abmelden</button></div>'+
     (isNative()?'<button class="srow" style="border:0;text-align:left" data-act="upd"><b>App-Update</b><small>'+(appVer?'Version '+appVer.code+' · ':'')+'Tippen zum Prüfen'+(upd?' · Neu: '+upd.ver:'')+'</small></button>'+
     swRow('autoUpd','Updates automatisch suchen','Die Installation bestätigst du selbst'):'')+
-    '<div class="srow"><b>Deine Daten</b><small>Abrechnungen bleiben nur auf deinem Handy. Fox Lohn speichert kein Passwort – du meldest dich direkt auf der Seite des Portals an. Es wird nichts an Fox Lohn oder Dritte geschickt.</small></div>'+
+    '<p class="lbl" style="margin:10px 2px 0">Erinnerung</p>'+
+    swRow('rem','Monatlich erinnern','Mitteilung „Neue Abrechnung abholen?“ – Tippen öffnet das Portal')+
+    (set.rem?'<div class="srow"><div class="two"><div class="fld"><label for="remDay">Tag</label><select id="remDay">'+[1,2,3,5,10,15,20,25,26,27,28,29,30,31].map(function(d){return '<option value="'+d+'"'+(set.remDay===d?' selected':'')+'>'+(d===31?'Monatsletzter':d+'.')+'</option>';}).join('')+'</select></div>'+
+      '<div class="fld"><label for="remHour">Uhrzeit</label><select id="remHour">'+[6,7,8,9,12,14,16,17,18,19,20,21].map(function(h){return '<option value="'+h+'"'+(set.remHour===h?' selected':'')+'>'+h+':00 Uhr</option>';}).join('')+'</select></div></div>'+
+      '<button class="btn sm" data-act="remtest">Test-Mitteilung schicken</button>'+(remNext?'<small>Nächste Erinnerung: '+new Date(remNext).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' Uhr</small>':'')+'</div>':'')+
+    '<p class="lbl" style="margin:10px 2px 0">Widget</p>'+
+    swRow('wNum','Betrag im Widget zeigen','Aus: Das Widget zeigt nur „•••• €“')+
+    '<div class="srow"><small>So kommt es auf den Startbildschirm: lange auf eine freie Stelle drücken › <b>Widgets</b> › <b>Fox Lohn</b> auswählen und hinziehen.</small></div>'+
+    '<p class="lbl" style="margin:10px 2px 0">Sicherung</p>'+
+    '<div class="srow"><small>Alle Abrechnungen, Werte und Einstellungen in einer ZIP-Datei – z. B. für ein neues Handy. Passwörter und PDF-Kennwort sind nicht enthalten.</small>'+
+    '<div class="row"><button class="btn sm pri" data-act="bkmake">'+ic('down')+'Sicherung erstellen</button><button class="btn sm" data-act="bkload">'+ic('up')+'Einspielen</button></div></div>'+
+    '<div class="srow"><b>Deine Daten</b><small>Abrechnungen bleiben nur auf deinem Handy. Anmeldedaten und PDF-Kennwort liegen verschlüsselt im Android-Schlüsselspeicher und werden nur auf der Seite deines Lohnportals eingesetzt. Es wird nichts an Fox Lohn oder Dritte geschickt.</small></div>'+
     (arch.length?'<button class="btn wide" data-act="wipe" style="color:var(--bad)">'+ic('trash')+'Ganzes Archiv löschen</button>':'')+
     '<p class="hint" style="text-align:center">Fox Lohn · Design by <b style="color:var(--accent)">Mr.Fox</b></p>');
+  ['rem'].forEach(function(k){var el=$('#'+k);if(el)el.addEventListener('change',async function(e){set.rem=e.target.checked;save('lo-set',set);await applyReminder(true);settingsSheet();});});
+  ['remDay','remHour'].forEach(function(k){var el=$('#'+k);if(el)el.addEventListener('change',async function(e){set[k]=+e.target.value;save('lo-set',set);await applyReminder(false);settingsSheet();});});
+  (function(){var el=$('#wNum');if(el)el.addEventListener('change',function(e){set.wNum=e.target.checked;save('lo-set',set);updateWidget();});})();
   ['adobe','autoOpen','copyDl','desktop','secure','autoUpd'].forEach(function(k){var el=$('#'+k);if(el)el.addEventListener('change',function(e){set[k]=e.target.checked;saveSet();});});
   $('#lock').addEventListener('change',async function(e){
     var on=e.target.checked;
@@ -786,12 +1070,13 @@ async function settingsSheet(){
 }
 
 /* ================= Sperre ================= */
-var locked=false,hiddenAt=0,extOut=false;
+var locked=false,hiddenAt=0,extOut=false,pendPortal=false;
+function portalSoon(){if(locked){pendPortal=true;return;}setTimeout(openPortal,900);}
 function showLock(){if(!set.lock||!L)return;locked=true;$('#lockscr').hidden=false;doUnlock();}
 async function doUnlock(){
   if(!L){$('#lockscr').hidden=true;locked=false;return;}
   extOut=true;
-  try{await L.unlock();locked=false;$('#lockscr').hidden=true;}
+  try{await L.unlock();locked=false;$('#lockscr').hidden=true;if(pendPortal){pendPortal=false;setTimeout(openPortal,500);}}
   catch(x){
     var c=String((x&&x.code)||'');
     if(['1','11','12','14','15'].indexOf(c)>=0){set.lock=false;saveSet();locked=false;$('#lockscr').hidden=true;toast('App-Sperre ausgeschaltet: Auf dem Handy ist keine Bildschirmsperre eingerichtet.',6000);}
@@ -854,6 +1139,7 @@ document.addEventListener('click',async function(ev){
     case 'view':closeSheet(true);if(e)view(e.id);break;
     case 'vclose':closeViewer();break;
     case 'pick':if(e)pickSheet(e,b.dataset.f||'netto');break;
+    case 'pickreset':if(e){delete rules[b.dataset.f];save('lo-rules',rules);toast('Vergessen – Fox Lohn sucht wieder selbst.');for(var q=0;q<arch.length;q++)if(arch[q].pdf)await analyze(arch[q]);render();pickSheet(e,b.dataset.f);}break;
     case 'pickv':if(e)pickValue(e,b.dataset.f,+b.dataset.li,+b.dataset.k);break;
     case 'edel':if(e)delSheet([e.id]);break;
     case 'delgo':{var ids=String(b.dataset.ids||'').split(',').filter(Boolean),wd=$('#delDl')?$('#delDl').checked:false;set.delDl=wd;save('lo-set',set);closeSheet();await new Promise(function(r){setTimeout(r,200);});await delIds(ids,wd);if(selMode){selMode=false;sel={};render();}break;}
@@ -876,11 +1162,12 @@ document.addEventListener('click',async function(ev){
       var m=+$('#em').value||0,y=+$('#ey').value||0;
       e.m=m||undefined;e.y=y>=1990&&y<=2100?y:undefined;
       e.netto=parseEur($('#en').value);e.brutto=parseEur($('#eb').value);e.edited=true;
+      e.man=e.man||{};XF.forEach(function(f){var el=$('#x_'+f.k);if(!el)return;var nv=parseEur(el.value),ov=(e.x||{})[f.k];if(nv!==(ov==null?null:Math.round(ov*100)/100)){setV(e,f.k,nv);e.man[f.k]=true;}});
       sortArch();saveArch();closeSheet();render();
       if(vCur&&vCur.id===e.id){$('#vtitle').textContent=title(e);$('#vsub').textContent=(e.netto!=null?['Netto '+eur(e.netto),e.brutto!=null?'Brutto '+eur(e.brutto):'']:[e.name]).filter(Boolean).join(' · ');}
       toast('Gespeichert.');break;
     }
-    case 'erescan':if(e){b.disabled=true;b.innerHTML='<span class="spin"></span> Lese …';e.edited=false;await analyze(e,true);editSheet(e);render();}break;
+    case 'erescan':if(e){b.disabled=true;b.innerHTML='<span class="spin"></span> Lese …';e.edited=false;e.man={};await analyze(e,true);editSheet(e);render();}break;
     case 'ysel':yearSel=+b.dataset.y;renderYear();$('#main').scrollTop=0;break;
     case 'csel':cmpSel=+b.dataset.y;renderYear();break;
     case 'psave':{var u=String($('#purl').value||'').trim();if(!/^https:\/\/[^\s]+\.[^\s]+/.test(u)){toast('Die Adresse muss mit https:// beginnen.');break;}set.url=u;saveSet();toast('Portal-Adresse gespeichert.');settingsSheet();break;}
@@ -900,6 +1187,11 @@ document.addEventListener('click',async function(ev){
         '<button class="btn pri wide" data-act="pdfpwsave">'+ic('check')+'Speichern</button><button class="btn wide" data-act="close">Abbrechen</button>');break;
     }
     case 'pdfpwsave':{if(!L)break;var np=String($('#ppw').value||'');try{await L.savePdfPass({pass:np});pdfPass=np;toast(np?'Kennwort gespeichert.':'Kennwort gelöscht.');settingsSheet();rescanLocked();}catch(x){toast(errText(x).slice(0,120));}break;}
+    case 'stb':stbSheet(+b.dataset.y);break;
+    case 'stbgo':buildStb(+b.dataset.y,b.dataset.share==='1');break;
+    case 'bkmake':closeSheet();backupMake();break;
+    case 'bkload':closeSheet();backupLoad();break;
+    case 'remtest':if(L){try{await L.askNotify();await L.testReminder();toast('Test-Mitteilung geschickt.');}catch(x){}}break;
     case 'logout':if(L){try{await L.clearSession();toast('Im Portal abgemeldet.');}catch(x){toast('Abmelden fehlgeschlagen.');}}break;
     case 'wipe':{
       if(!confirm('Wirklich alle '+arch.length+' Dateien aus Fox Lohn löschen? Kopien in Downloads bleiben erhalten.'))break;
@@ -965,9 +1257,12 @@ if(L){
   loadPdfPass();
   try{L.addListener('saved',onSaved);}catch(x){}
   if(set.lock)showLock();
+  try{L.addListener('launch',function(r){if(r&&r.action==='portal')portalSoon();});}catch(x){}
+  L.getLaunch().then(function(r){if(r&&r.action==='portal')portalSoon();}).catch(function(){});
+  applyReminder(false);
   reconcile();
   // Dateien, deren Inhalt noch nie gelesen wurde (z. B. App war zu), nachholen
-  setTimeout(async function(){await loadPdfPass();if(load('lo-pv',0)<3){arch.forEach(function(e){if(e.pdf&&!e.edited)e.scanned=false;});save('lo-pv',3);}var todo=arch.filter(function(e){return e.pdf&&!e.scanned;});for(var i=0;i<todo.length;i++)await analyze(todo[i]);if(todo.length)render();},2500);
+  setTimeout(async function(){await loadPdfPass();if(load('lo-pv',0)<4){arch.forEach(function(e){if(e.pdf)e.scanned=false;});save('lo-pv',4);}var todo=arch.filter(function(e){return e.pdf&&!e.scanned;});for(var i=0;i<todo.length;i++)await analyze(todo[i]);if(todo.length)render();},2500);
 }
 if(isNative()&&set.autoUpd){
   var lastU=0;try{lastU=Number(localStorage.getItem('lo-upd-t')||0);}catch(e){}

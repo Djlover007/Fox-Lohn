@@ -1340,6 +1340,197 @@ public class LohnPlugin extends Plugin {
         }
     }
 
+    // ---------------- Erinnerung, Widget, Start aus Mitteilung ----------------
+
+    @PluginMethod
+    public void setReminder(PluginCall call) {
+        Context c = getContext();
+        SharedPreferences.Editor e = FoxReceiver.prefs(c).edit();
+        e.putBoolean("on", Boolean.TRUE.equals(call.getBoolean("on", false)));
+        Integer d = call.getInt("day", 31);
+        Integer h = call.getInt("hour", 18);
+        e.putInt("day", d == null ? 31 : Math.max(1, Math.min(31, d)));
+        e.putInt("hour", h == null ? 18 : Math.max(0, Math.min(23, h)));
+        e.commit();
+        long t = FoxReceiver.schedule(c);
+        JSObject o = new JSObject();
+        o.put("next", t);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void testReminder(PluginCall call) {
+        FoxReceiver.show(getContext(), "So sieht die Erinnerung aus", "Tippe hier – Fox Lohn öffnet das Lohnportal.");
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void notifyState(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("enabled", androidx.core.app.NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void askNotify(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
+                && ContextCompat.checkSelfPermission(getContext(), "android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            androidx.core.app.ActivityCompat.requestPermissions(getActivity(), new String[]{"android.permission.POST_NOTIFICATIONS"}, 4712);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void updateWidget(PluginCall call) {
+        getContext().getSharedPreferences("foxlohn_widget", Context.MODE_PRIVATE).edit()
+                .putString("title", call.getString("title", "Fox Lohn"))
+                .putString("value", call.getString("value", "–"))
+                .putString("sub", call.getString("sub", ""))
+                .apply();
+        try {
+            FoxWidget.refresh(getContext());
+        } catch (Exception ignored) {
+            // kein Widget auf dem Startbildschirm
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getLaunch(PluginCall call) {
+        JSObject o = new JSObject();
+        String a = "";
+        Activity act = getActivity();
+        if (act != null && act.getIntent() != null) {
+            String x = act.getIntent().getStringExtra("foxAction");
+            if (x != null) {
+                a = x;
+                act.getIntent().removeExtra("foxAction");
+            }
+        }
+        o.put("action", a);
+        call.resolve(o);
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (intent != null) {
+            String x = intent.getStringExtra("foxAction");
+            if (x != null) {
+                intent.removeExtra("foxAction");
+                JSObject o = new JSObject();
+                o.put("action", x);
+                notifyListeners("launch", o, true);
+            }
+        }
+    }
+
+    // ---------------- Export / Import (Steuerberater-Paket, Sicherung) ----------------
+
+    @PluginMethod
+    public void exportFile(final PluginCall call) {
+        final String name = cleanName(call.getString("name", "Fox Lohn.zip"), false);
+        final String data = call.getString("data", "");
+        final String mime = call.getString("mime", "application/zip");
+        final boolean share = Boolean.TRUE.equals(call.getBoolean("share", false));
+        final boolean toDl = !Boolean.FALSE.equals(call.getBoolean("toDl", true));
+        new Thread(() -> {
+            try {
+                File d = new File(getContext().getFilesDir(), "export");
+                d.mkdirs();
+                File[] old = d.listFiles();
+                if (old != null) {
+                    for (File f : old) {
+                        if (System.currentTimeMillis() - f.lastModified() > 3600000L) {
+                            f.delete();
+                        }
+                    }
+                }
+                File f = new File(d, name);
+                try (FileOutputStream fo = new FileOutputStream(f)) {
+                    fo.write(Base64.decode(data, Base64.DEFAULT));
+                }
+                String where = "";
+                if (toDl) {
+                    synchronized (LohnPlugin.this) {
+                        where = saveToDownloads(f, name, mime);
+                    }
+                }
+                if (share) {
+                    Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".foxupdate", f);
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType(mime);
+                    i.putExtra(Intent.EXTRA_STREAM, u);
+                    i.putExtra(Intent.EXTRA_SUBJECT, name.replaceAll("\\.[a-z]+$", ""));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent ch = Intent.createChooser(i, "Senden an");
+                    ch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    getContext().startActivity(ch);
+                }
+                JSObject o = new JSObject();
+                o.put("dl", where);
+                o.put("size", f.length());
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject("Export fehlgeschlagen: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void pickFile(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(call.getString("mime", "*/*"));
+        startActivityForResult(call, i, "pickDone");
+    }
+
+    @ActivityCallback
+    private void pickDone(final PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        final Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            JSObject o = new JSObject();
+            o.put("data", "");
+            call.resolve(o);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                ContentResolver cr = getContext().getContentResolver();
+                Uri u = data.getData();
+                String nm = "Datei";
+                try (Cursor c = cr.query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        nm = c.getString(0);
+                    }
+                }
+                byte[] b = readAll(cr.openInputStream(u));
+                JSObject o = new JSObject();
+                o.put("name", nm);
+                o.put("data", Base64.encodeToString(b, Base64.NO_WRAP));
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject("Datei konnte nicht gelesen werden: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void storeBytes(final PluginCall call) {
+        final String name = call.getString("name", "Abrechnung.pdf");
+        final String data = call.getString("data", "");
+        new Thread(() -> {
+            try {
+                call.resolve(store(Base64.decode(data, Base64.DEFAULT), name, "application/pdf", "import"));
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        }).start();
+    }
+
     // ---------------- App-Sperre ----------------
 
     @PluginMethod
