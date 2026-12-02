@@ -271,13 +271,14 @@ function dateDE(t){var d=new Date(t);return d.toLocaleDateString('de-DE',{day:'2
 function fetchT(u,o,ms){var c=new AbortController();var t=setTimeout(function(){c.abort();},ms||15000);o=o||{};o.signal=c.signal;return fetch(u,o).finally(function(){clearTimeout(t);});}
 var tT;function toast(m,ms){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){t.classList.remove('on');},ms||3800);}
 
-var set=Object.assign({url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
+var ADOBE='com.adobe.reader';
+var set=Object.assign({adobe:true,autoOpen:true,url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
 var arch=load('lo-arch',[]);
 var tab='home', yearSel=null, newSince=[];
 var L=plug('Lohn');
 function saveSet(){save('lo-set',set);syncNative();}
 function saveArch(){save('lo-arch',arch);syncNative();}
-function syncNative(){if(!L)return;try{L.config({copyToDl:!!set.copyDl,secure:!!set.secure,known:arch.map(function(e){return e.hash;}).filter(Boolean)});}catch(e){}}
+function syncNative(){if(!L)return;try{L.config({copyToDl:!!set.copyDl,secure:!!set.secure,autoOpen:!!(set.adobe&&set.autoOpen),pdfPkg:set.adobe?ADOBE:'',known:arch.map(function(e){return e.hash;}).filter(Boolean)});}catch(e){}}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function byId(id){for(var i=0;i<arch.length;i++)if(arch[i].id===id)return arch[i];return null;}
 function title(e){
@@ -495,12 +496,13 @@ function renderYear(){
 
 /* ================= Betrachter ================= */
 var vCur=null,vZoom=1,vDoc=null,vTok=0;
-async function view(id){
+async function view(id,noAdobe){
   var e=byId(id);if(!e)return;vCur=e;vZoom=1;
   if(!$('#viewer').classList.contains('open')){try{if(history.state&&history.state.k==='s')history.replaceState({k:'v'},'');else history.pushState({k:'v'},'');}catch(x){}}
   $('#vtitle').textContent=title(e);
   $('#vsub').textContent=(e.kind==='slip'&&e.netto!=null?['Netto '+eur(e.netto),e.brutto!=null?'Brutto '+eur(e.brutto):'']:[e.name]).filter(Boolean).join(' · ');
   $('#viewer').classList.add('open');$('#viewer').setAttribute('aria-hidden','false');
+  if(e.pdf&&set.adobe&&L&&!noAdobe){extOut=true;L.openWith({path:e.path,pkg:ADOBE,fallback:false}).then(function(r){if(r&&r.result==='missing')toast('Adobe Acrobat ist nicht installiert – ich zeige die PDF hier an.',5000);}).catch(function(){});setTimeout(function(){extOut=false;},3000);}
   if(!e.pdf){$('#vpages').innerHTML='<div class="vmsg">Das ist keine PDF. Tippe auf „Öffnen mit“, um sie mit einer anderen App anzusehen.</div>';return;}
   $('#vpages').innerHTML='<div class="vmsg"><span class="spin"></span> Lade …</div>';
   try{if(vDoc){vDoc.destroy();vDoc=null;}vDoc=await openDoc(e);await drawPages();}
@@ -565,6 +567,8 @@ async function settingsSheet(){
   openSheet('<h3>Einstellungen</h3>'+
     '<div class="srow"><b>Adresse des Lohnportals</b><input type="url" id="purl" value="'+esc(set.url)+'" autocomplete="off" autocapitalize="off" spellcheck="false">'+
     '<div class="row"><button class="btn sm pri" data-act="psave">Übernehmen</button>'+(set.url!==DEF_URL?'<button class="btn sm" data-act="pdef">Standard</button>':'')+'</div></div>'+
+    swRow('adobe','In Adobe Acrobat öffnen','Abrechnungen beim Antippen direkt im Adobe Acrobat Reader öffnen')+
+    swRow('autoOpen','Neue Abrechnung sofort öffnen','Nach dem Laden im Portal gleich in Adobe Acrobat anzeigen')+
     swRow('copyDl','Kopie in Downloads','Jede neue Abrechnung zusätzlich unter Download › Fox Lohn ablegen')+
     swRow('desktop','Portal in PC-Ansicht','Hilft, wenn das Portal auf dem Handy nicht richtig angezeigt wird')+
     swRow('lock','App-Sperre','Beim Öffnen mit Fingerabdruck, Gesicht oder PIN entsperren')+
@@ -576,7 +580,7 @@ async function settingsSheet(){
     '<div class="srow"><b>Deine Daten</b><small>Abrechnungen bleiben nur auf deinem Handy. Fox Lohn speichert kein Passwort – du meldest dich direkt auf der Seite des Portals an. Es wird nichts an Fox Lohn oder Dritte geschickt.</small></div>'+
     (arch.length?'<button class="btn wide" data-act="wipe" style="color:var(--bad)">'+ic('trash')+'Ganzes Archiv löschen</button>':'')+
     '<p class="hint" style="text-align:center">Fox Lohn · Design by <b style="color:var(--accent)">Mr.Fox</b></p>');
-  ['copyDl','desktop','secure','autoUpd'].forEach(function(k){var el=$('#'+k);if(el)el.addEventListener('change',function(e){set[k]=e.target.checked;saveSet();});});
+  ['adobe','autoOpen','copyDl','desktop','secure','autoUpd'].forEach(function(k){var el=$('#'+k);if(el)el.addEventListener('change',function(e){set[k]=e.target.checked;saveSet();});});
   $('#lock').addEventListener('change',async function(e){
     var on=e.target.checked;
     if(on){

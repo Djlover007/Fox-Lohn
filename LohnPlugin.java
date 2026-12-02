@@ -633,6 +633,8 @@ public class LohnPlugin extends Plugin {
     private boolean copyToDl = true;
     private boolean secureOn = false;
     private final Set<String> known = Collections.synchronizedSet(new HashSet<>());
+    private boolean autoOpen = true;
+    private String pdfPkg = "com.adobe.reader";
 
     // Datei ins Archiv legen und der Oberflaeche melden
     private JSObject store(byte[] data, String name, String mime, String src) throws Exception {
@@ -676,6 +678,13 @@ public class LohnPlugin extends Plugin {
         if ("portal".equals(src)) {
             known.add(hash);
             toastUi("In Fox Lohn gespeichert: " + nm);
+            if (autoOpen && pdf) {
+                final File ff = f;
+                final Activity a = getActivity();
+                if (a != null) {
+                    a.runOnUiThread(() -> openPdf(ff, pdfPkg, true));
+                }
+            }
             notifyListeners("saved", o, true);
         }
         return o;
@@ -723,6 +732,9 @@ public class LohnPlugin extends Plugin {
     public void config(PluginCall call) {
         copyToDl = !Boolean.FALSE.equals(call.getBoolean("copyToDl", true));
         secureOn = Boolean.TRUE.equals(call.getBoolean("secure", false));
+        autoOpen = !Boolean.FALSE.equals(call.getBoolean("autoOpen", true));
+        String pk = call.getString("pdfPkg", "com.adobe.reader");
+        pdfPkg = pk == null ? "" : pk;
         JSArray k = call.getArray("known");
         if (k != null) {
             known.clear();
@@ -851,15 +863,51 @@ public class LohnPlugin extends Plugin {
         return FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".foxupdate", f);
     }
 
+    // PDF oeffnen: zuerst in der gewuenschten App (Adobe Acrobat), sonst Auswahl
+    private String openPdf(File f, String pkg, boolean fallback) {
+        Context ctx = getContext();
+        Uri uri = shareUri(f);
+        if (pkg != null && !pkg.isEmpty()) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(uri, "application/pdf");
+                i.setPackage(pkg);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                return "app";
+            } catch (Exception e) {
+                if (!fallback) {
+                    return "missing";
+                }
+            }
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/pdf");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent ch = Intent.createChooser(i, "PDF öffnen mit");
+            ch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            ctx.startActivity(ch);
+            return "chooser";
+        } catch (Exception e) {
+            return "none";
+        }
+    }
+
     @PluginMethod
     public void openWith(PluginCall call) {
         try {
             File f = inDir(call.getString("path", ""));
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(shareUri(f), "application/pdf");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(Intent.createChooser(i, "PDF öffnen mit").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            call.resolve();
+            String pkg = call.getString("pkg", "");
+            boolean fb = !Boolean.FALSE.equals(call.getBoolean("fallback", true));
+            String r = openPdf(f, pkg, fb);
+            if ("none".equals(r)) {
+                call.reject("Keine App zum Öffnen von PDFs gefunden");
+                return;
+            }
+            JSObject o = new JSObject();
+            o.put("result", r);
+            call.resolve(o);
         } catch (Exception e) {
             call.reject(String.valueOf(e.getMessage()));
         }
