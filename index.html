@@ -355,7 +355,24 @@ function findAmount(lines,res,exclude,fromEnd){
       if(!res[r].test(low)||(exclude&&exclude.test(low)))continue;
       var a=amountsIn(l).filter(function(n){return n>=50&&n<100000;});
       if(!a.length&&lines[i+1])a=amountsIn(lines[i+1]).filter(function(n){return n>=50&&n<100000;});
-      if(a.length)return a[a.length-1];
+      if(a.length)return Math.min.apply(null,a);
+    }
+  }
+  return null;
+}
+// Brutto: alle Kandidaten sammeln und den nehmen, der zum Netto passt (größer als Netto, höchstens gut doppelt so groß).
+// Monat und Jahr stehen oft in derselben Zeile – deshalb zählt die erste passende Zahl, nicht die letzte.
+function findBrutto(lines,netto){
+  var pats=[/gesamt[- ]?brutto/,/brutto[- ]?(verdienst|bezug|bezüge|gesamt|lohn|entgelt|arbeitslohn)/,/\bbrutto\b/];
+  var ex=/steuer[- ]?brutto|st[- ]?brutto|sv[- ]?brutto|kv[- ]?brutto|rv[- ]?brutto|av[- ]?brutto|pv[- ]?brutto|netto|jahr|kumul|bisher|lfd\.? ?j|ytd/;
+  function ok(v){if(v<50||v>100000)return false;if(netto==null)return true;return v>netto&&v<=netto*2.3;}
+  for(var r=0;r<pats.length;r++){
+    for(var i=0;i<lines.length;i++){
+      var low=lines[i].toLowerCase();
+      if(!pats[r].test(low)||ex.test(low))continue;
+      var a=amountsIn(lines[i]);if(!a.length&&lines[i+1])a=amountsIn(lines[i+1]);
+      var good=a.filter(ok);
+      if(good.length)return Math.min.apply(null,good);
     }
   }
   return null;
@@ -408,7 +425,7 @@ function parseSlip(lines,name){
   var p=findPeriod(lines,name);if(p&&p.m){r.m=p.m;r.y=p.y;}
   var rn=ruleAmount(lines,rules.netto),rb=ruleAmount(lines,rules.brutto);
   r.netto=rn!=null?rn:findAmount(lines,[/auszahlungsbetrag/,/auszahlung/,/überweisung|ueberweisung/,/netto[- ]?(verdienst|bezug|bezüge|betrag|lohn|entgelt)/,/\bnetto\b/],/abzug|abzüge|brutto/,true);
-  r.brutto=rb!=null?rb:findAmount(lines,[/gesamt[- ]?brutto/,/brutto[- ]?(verdienst|bezug|bezüge|gesamt|lohn|entgelt)/,/\bbrutto\b/],/steuer[- ]?brutto|sv[- ]?brutto|kv[- ]?brutto|rv[- ]?brutto|netto|jahr|kumul/,true);
+  r.brutto=rb!=null?rb:findBrutto(lines,r.netto);
   if(rn!=null||rb!=null)return r;
   if(!p&&r.netto==null&&r.brutto==null&&!/lohn|gehalt|entgelt|abrechnung|brutto|netto/.test(all))r.kind='doc';
   return r;
@@ -950,7 +967,7 @@ if(L){
   if(set.lock)showLock();
   reconcile();
   // Dateien, deren Inhalt noch nie gelesen wurde (z. B. App war zu), nachholen
-  setTimeout(async function(){await loadPdfPass();if(load('lo-pv',0)<2){arch.forEach(function(e){if(e.pdf&&!e.edited)e.scanned=false;});save('lo-pv',2);}var todo=arch.filter(function(e){return e.pdf&&!e.scanned;});for(var i=0;i<todo.length;i++)await analyze(todo[i]);if(todo.length)render();},2500);
+  setTimeout(async function(){await loadPdfPass();if(load('lo-pv',0)<3){arch.forEach(function(e){if(e.pdf&&!e.edited)e.scanned=false;});save('lo-pv',3);}var todo=arch.filter(function(e){return e.pdf&&!e.scanned;});for(var i=0;i<todo.length;i++)await analyze(todo[i]);if(todo.length)render();},2500);
 }
 if(isNative()&&set.autoUpd){
   var lastU=0;try{lastU=Number(localStorage.getItem('lo-upd-t')||0);}catch(e){}
