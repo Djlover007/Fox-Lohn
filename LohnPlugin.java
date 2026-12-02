@@ -839,6 +839,7 @@ public class LohnPlugin extends Plugin {
             fo.write(data);
         }
         String dl = "";
+        lastDlUri = "";
         if (copyToDl && "portal".equals(src)) {
             try {
                 dl = saveToDownloads(f, nm, pdf ? "application/pdf" : (mime == null ? "application/octet-stream" : mime));
@@ -854,6 +855,7 @@ public class LohnPlugin extends Plugin {
         o.put("hash", hash);
         o.put("src", src);
         o.put("dl", dl);
+        o.put("dlUri", dl.isEmpty() ? "" : lastDlUri);
         if ("portal".equals(src)) {
             known.add(hash);
             toastUi("In Fox Lohn gespeichert: " + nm);
@@ -892,6 +894,7 @@ public class LohnPlugin extends Plugin {
             v.clear();
             v.put(MediaStore.MediaColumns.IS_PENDING, 0);
             cr.update(uri, v, null, null);
+            lastDlUri = uri.toString();
             return "Download/Fox Lohn/" + name;
         }
         File d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Fox Lohn");
@@ -904,8 +907,11 @@ public class LohnPlugin extends Plugin {
                 os.write(buf, 0, n);
             }
         }
+        lastDlUri = Uri.fromFile(out).toString();
         return "Download/Fox Lohn/" + name;
     }
+
+    private String lastDlUri = "";
 
     @PluginMethod
     public void config(PluginCall call) {
@@ -998,7 +1004,23 @@ public class LohnPlugin extends Plugin {
             if (f.exists()) {
                 f.delete();
             }
-            call.resolve();
+            boolean dlGone = false;
+            String du = call.getString("dlUri", "");
+            if (du != null && !du.isEmpty()) {
+                try {
+                    if (du.startsWith("content://")) {
+                        dlGone = getContext().getContentResolver().delete(Uri.parse(du), null, null) > 0;
+                    } else if (du.startsWith("file://")) {
+                        File df = new File(Uri.parse(du).getPath());
+                        dlGone = df.getCanonicalPath().contains("/Fox Lohn/") && df.delete();
+                    }
+                } catch (Exception ignored) {
+                    // Kopie gehoert der App nicht mehr (z. B. nach Neuinstallation)
+                }
+            }
+            JSObject o = new JSObject();
+            o.put("dlGone", dlGone);
+            call.resolve(o);
         } catch (Exception e) {
             call.reject(String.valueOf(e.getMessage()));
         }
@@ -1028,9 +1050,15 @@ public class LohnPlugin extends Plugin {
         new Thread(() -> {
             try {
                 File f = inDir(path);
-                String where = saveToDownloads(f, cleanName(name, true), "application/pdf");
+                String where;
+                String du;
+                synchronized (LohnPlugin.this) {
+                    where = saveToDownloads(f, cleanName(name, true), "application/pdf");
+                    du = lastDlUri;
+                }
                 JSObject o = new JSObject();
                 o.put("dl", where);
+                o.put("dlUri", du);
                 call.resolve(o);
             } catch (Exception e) {
                 call.reject(String.valueOf(e.getMessage()));

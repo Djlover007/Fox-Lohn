@@ -165,6 +165,19 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .fld label{font-size:13px;font-weight:700;color:var(--muted)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 input[type=number],input[type=url]{width:100%;border:0;border-radius:12px;background:var(--surface2);padding:12px 14px;color:var(--fg)}
+/* Auswahl */
+.item .ck{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);flex:none;display:grid;place-items:center;color:transparent}
+.item[aria-pressed="true"]{box-shadow:0 0 0 2px var(--accent) inset}
+.item[aria-pressed="true"] .ck{background:var(--accent);border-color:var(--accent);color:#fff}
+.item .ck svg{width:16px;height:16px}
+.selbar{position:sticky;bottom:0;display:flex;gap:8px;align-items:center;background:var(--surface);border-radius:18px;padding:10px 12px;box-shadow:0 6px 22px var(--shadow);margin-top:6px}
+.selbar b{flex:1}
+.pl{display:flex;flex-direction:column;gap:6px}
+.pl .pr{background:var(--surface);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.pl .pr small{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.pl .pr .chips{gap:6px}
+.amtchip{border:1.5px solid var(--line);background:var(--bg);border-radius:10px;padding:6px 10px;font-weight:700;font-size:15px}
+.amtchip.cur{border-color:var(--accent);color:var(--accent)}
 /* Betrachter */
 #viewer{position:fixed;inset:0;z-index:35;background:#2a2a30;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .25s ease;padding-top:env(safe-area-inset-top,0px)}
 #viewer.open{transform:none}
@@ -272,9 +285,9 @@ function fetchT(u,o,ms){var c=new AbortController();var t=setTimeout(function(){
 var tT;function toast(m,ms){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){t.classList.remove('on');},ms||3800);}
 
 var ADOBE='com.adobe.reader';
-var set=Object.assign({adobe:true,autoOpen:true,url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
+var set=Object.assign({delDl:true,adobe:true,autoOpen:true,url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
 var arch=load('lo-arch',[]);
-var tab='home', yearSel=null, newSince=[];
+var tab='home', yearSel=null, newSince=[], selMode=false, sel={};
 var L=plug('Lohn');
 function saveSet(){save('lo-set',set);syncNative();}
 function saveArch(){save('lo-arch',arch);syncNative();}
@@ -365,6 +378,22 @@ function findPeriod(lines,name){
   if((m2=n.toLowerCase().match(new RegExp(MRE+'[-_ ]?(20\\d\\d)'))))return {m:monIdx(m2[1]),y:+m2[2]};
   return null;
 }
+var rules=load('lo-rules',{});
+function normLabel(l){return String(l).replace(AMT,' ').replace(/[\d.,:;%€\/()*+=_-]+/g,' ').toLowerCase().replace(/\s+/g,' ').trim().slice(0,60);}
+function lineAmounts(l){return (l.match(AMT)||[]).map(deNum).filter(function(n){return !isNaN(n);});}
+function ruleAmount(lines,r){
+  if(!r||!r.label)return null;var occ=0;
+  for(var i=0;i<lines.length;i++){
+    var nl=normLabel(lines[i]);
+    if(nl&&(nl===r.label||nl.indexOf(r.label)>=0||(nl.length>=4&&r.label.indexOf(nl)>=0))){
+      var a=lineAmounts(lines[i]);
+      if(!a.length)continue;
+      if(occ++<(r.occ||0))continue;
+      return a[a.length===r.n&&r.k<a.length?r.k:a.length-1];
+    }
+  }
+  return null;
+}
 function parseSlip(lines,name){
   var all=lines.join('\n').toLowerCase(),r={kind:'slip'};
   if(/lohnsteuerbescheinigung/.test(all)&&!/auszahlung/.test(all)){
@@ -373,8 +402,10 @@ function parseSlip(lines,name){
     return r;
   }
   var p=findPeriod(lines,name);if(p&&p.m){r.m=p.m;r.y=p.y;}
-  r.netto=findAmount(lines,[/auszahlungsbetrag/,/auszahlung/,/überweisung|ueberweisung/,/netto[- ]?(verdienst|bezug|bezüge|betrag|lohn|entgelt)/,/\bnetto\b/],/abzug|abzüge|brutto/);
-  r.brutto=findAmount(lines,[/gesamt[- ]?brutto/,/brutto[- ]?(verdienst|bezug|bezüge|gesamt|lohn|entgelt)/,/\bbrutto\b/],/steuer[- ]?brutto|sv[- ]?brutto|kv[- ]?brutto|rv[- ]?brutto|netto/);
+  var rn=ruleAmount(lines,rules.netto),rb=ruleAmount(lines,rules.brutto);
+  r.netto=rn!=null?rn:findAmount(lines,[/auszahlungsbetrag/,/auszahlung/,/überweisung|ueberweisung/,/netto[- ]?(verdienst|bezug|bezüge|betrag|lohn|entgelt)/,/\bnetto\b/],/abzug|abzüge|brutto/);
+  r.brutto=rb!=null?rb:findAmount(lines,[/gesamt[- ]?brutto/,/brutto[- ]?(verdienst|bezug|bezüge|gesamt|lohn|entgelt)/,/\bbrutto\b/],/steuer[- ]?brutto|sv[- ]?brutto|kv[- ]?brutto|rv[- ]?brutto|netto/);
+  if(rn!=null||rb!=null)return r;
   if(!p&&r.netto==null&&r.brutto==null&&!/lohn|gehalt|entgelt|abrechnung|brutto|netto/.test(all))r.kind='doc';
   return r;
 }
@@ -395,7 +426,7 @@ async function addFile(f,src){
   if(!f)return null;
   var dup=arch.filter(function(x){return x.hash&&x.hash===f.hash;})[0];
   if(dup){try{await L.deleteFile({path:f.path});}catch(x){}return null;}
-  var e={id:uid(),path:f.path,name:f.name,size:f.size,hash:f.hash,pdf:f.pdf!==false,t:Date.now(),src:src||'portal',kind:f.pdf===false?'doc':'slip',dl:f.dl||''};
+  var e={id:uid(),path:f.path,name:f.name,size:f.size,hash:f.hash,pdf:f.pdf!==false,t:Date.now(),src:src||'portal',kind:f.pdf===false?'doc':'slip',dl:f.dl||'',dlUri:f.dlUri||''};
   arch.unshift(e);saveArch();
   if(e.pdf)await analyze(e);
   return e;
@@ -419,7 +450,7 @@ async function reconcile(){
 }
 
 /* ================= Ansichten ================= */
-function go(t){tab=t;save('lo-tab',t);Array.prototype.forEach.call(document.querySelectorAll('.bnav button'),function(b){if(b.dataset.tab===t)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});render();$('#main').scrollTop=0;}
+function go(t){if(t!=='arch'){selMode=false;sel={};}tab=t;save('lo-tab',t);Array.prototype.forEach.call(document.querySelectorAll('.bnav button'),function(b){if(b.dataset.tab===t)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});render();$('#main').scrollTop=0;}
 document.getElementById('bnav').addEventListener('click',function(e){var b=e.target.closest('button[data-tab]');if(b)go(b.dataset.tab);});
 function render(){if(tab==='arch')renderArch();else if(tab==='year')renderYear();else renderHome();}
 
@@ -431,6 +462,7 @@ function itemHtml(e){
   if(e.brutto!=null&&e.kind==='slip')sub.push('Brutto '+eur(e.brutto));
   if(e.size)sub.push(mb(e.size));
   var badge=e.kind==='slip'&&e.m?MONK[e.m-1]:e.kind==='lstb'?'LStB':'PDF';
+  if(selMode)return '<button class="item" data-act="selt" data-id="'+e.id+'" aria-pressed="'+(!!sel[e.id])+'"><span class="ck">'+ic('check')+'</span><div class="tx"><b>'+esc(title(e))+'</b><small>'+esc(sub.join(' · '))+'</small></div>'+(e.kind==='slip'&&e.netto!=null?'<div class="amt">'+eur(e.netto)+'</div>':'')+'</button>';
   return '<button class="item" data-act="view" data-id="'+e.id+'"><div class="ico'+(e.kind==='slip'?'':' doc')+'">'+badge+'</div>'+
     '<div class="tx"><b>'+esc(title(e))+'</b><small>'+esc(sub.join(' · '))+'</small></div>'+
     (e.kind==='slip'&&e.netto!=null?'<div class="amt">'+eur(e.netto)+'</div>':(e.kind==='slip'&&!(e.m&&e.y)?'<span class="tag warn">prüfen</span>':''))+'</button>';
@@ -460,7 +492,10 @@ function renderHome(){
   $('#main').innerHTML=h+'</div>';
 }
 function renderArch(){
-  var h='<div class="view"><div class="row" style="justify-content:space-between"><h2>Archiv</h2><button class="btn sm" data-act="import">'+ic('up')+'Importieren</button></div>';
+  var nsel=Object.keys(sel).filter(function(k){return sel[k];}).length;
+  var h='<div class="view"><div class="row" style="justify-content:space-between"><h2>Archiv</h2><div class="row">'+
+    (arch.length?(selMode?'<button class="btn sm" data-act="selall">Alle</button>':'<button class="btn sm" data-act="selon">'+ic('check')+'Auswählen</button>'):'')+
+    (selMode?'':'<button class="btn sm" data-act="import">'+ic('up')+'Importieren</button>')+'</div></div>';
   if(!arch.length){
     h+='<div class="empty"><svg viewBox="0 0 112 108"><use href="#fox"/></svg><b>Noch keine Abrechnungen</b><span>Öffne das Lohnportal und lade eine Abrechnung herunter – oder importiere PDFs, die schon auf dem Handy sind.</span><button class="btn pri" data-act="portal">'+ic('portal')+'Lohnportal öffnen</button></div>';
   }else{
@@ -470,7 +505,9 @@ function renderArch(){
       if(y!==cy){if(cy!==null)h+='</div>';h+='<div class="yr">'+esc(y)+'</div><div class="list">';cy=y;}
       h+=itemHtml(e);
     });
-    h+='</div><p class="hint" style="text-align:center">'+arch.length+' Dateien · nur auf deinem Handy gespeichert</p>';
+    h+='</div>';
+    if(selMode)h+='<div class="selbar"><b>'+nsel+' ausgewählt</b><button class="btn sm" data-act="seloff">Abbrechen</button><button class="btn sm pri" data-act="seldel"'+(nsel?'':' disabled')+'>'+ic('trash')+'Löschen</button></div>';
+    else h+='<p class="hint" style="text-align:center">'+arch.length+(arch.length===1?' Datei':' Dateien')+' · nur auf deinem Handy gespeichert · zum Löschen „Auswählen“</p>';
   }
   $('#main').innerHTML=h+'</div>';
 }
@@ -573,8 +610,39 @@ function editSheet(e){
     '<div class="fld"><label for="eb">Brutto €</label><input type="text" id="eb" inputmode="decimal" value="'+esc(num(e.brutto))+'" placeholder="0,00"></div></div>'+
     (e.auto&&!e.edited?'<small>Automatisch aus der PDF gelesen – bitte kurz vergleichen.</small>':'')+'</div>'+
     '<button class="btn pri wide" data-act="esave" data-id="'+e.id+'">'+ic('check')+'Speichern</button>'+
-    (e.pdf?'<button class="btn wide" data-act="erescan" data-id="'+e.id+'">Nochmal aus der PDF lesen</button>':'')+
+    (e.pdf?'<button class="btn wide" data-act="pick" data-id="'+e.id+'" data-f="netto">'+ic('edit')+'Netto/Brutto in der PDF zeigen</button><button class="btn wide" data-act="erescan" data-id="'+e.id+'">Nochmal aus der PDF lesen</button>':'')+
+    '<button class="btn wide" data-act="edel" data-id="'+e.id+'" style="color:var(--bad)">'+ic('trash')+'Löschen</button>'+
     '<button class="btn wide" data-act="close">Abbrechen</button>');
+}
+var pickLines=null;
+async function pickSheet(e,field){
+  if(!pickLines||pickLines.id!==e.id){
+    openSheet('<h3>Beträge in der PDF</h3><div class="srow"><span><span class="spin"></span> Lese die PDF …</span></div>');
+    try{var d=await openDoc(e),ls=await docLines(d);d.destroy();pickLines={id:e.id,lines:ls};}
+    catch(x){openSheet('<h3>Beträge in der PDF</h3><div class="srow"><small>'+(isPwErr(x)?'Die PDF ist mit einem Kennwort geschützt. Öffne sie einmal in Fox Lohn und gib das Kennwort ein.':esc(errText(x)))+'</small></div><button class="btn wide" data-act="close">OK</button>');return;}
+  }
+  var rows='';
+  pickLines.lines.forEach(function(l,li){
+    var a=lineAmounts(l);if(!a.length)return;
+    rows+='<div class="pr"><small>'+esc(l)+'</small><div class="chips">'+a.map(function(v,k){return '<button class="amtchip'+(e[field]===v?' cur':'')+'" data-act="pickv" data-id="'+e.id+'" data-f="'+field+'" data-li="'+li+'" data-k="'+k+'">'+eur(v)+'</button>';}).join('')+'</div></div>';
+  });
+  function fc(f,t){return '<button class="chip" data-act="pick" data-id="'+e.id+'" data-f="'+f+'" aria-pressed="'+(field===f)+'">'+t+'</button>';}
+  openSheet('<h3>Welche Zahl ist '+(field==='netto'?'dein Netto':'dein Brutto')+'?</h3>'+
+    '<div class="chips">'+fc('netto','Netto / Auszahlung')+fc('brutto','Brutto')+'</div>'+
+    '<small class="hint">Tippe auf den richtigen Betrag. Fox Lohn merkt sich die Stelle und liest sie künftig bei allen Abrechnungen dort aus.</small>'+
+    '<div class="pl">'+(rows||'<div class="srow"><small>In dieser PDF wurden keine Beträge gefunden.</small></div>')+'</div>'+
+    '<button class="btn wide" data-act="close">Fertig</button>');
+}
+async function pickValue(e,field,li,k){
+  var l=pickLines.lines[li],a=lineAmounts(l),v=a[k],lab=normLabel(l),occ=0;
+  for(var i=0;i<li;i++){var nl=normLabel(pickLines.lines[i]);if(lineAmounts(pickLines.lines[i]).length&&nl&&(nl===lab||nl.indexOf(lab)>=0||(nl.length>=4&&lab.indexOf(nl)>=0)))occ++;}
+  e[field]=v;
+  if(lab){rules[field]={label:lab,k:k,n:a.length,occ:occ};save('lo-rules',rules);}
+  saveArch();
+  toast((field==='netto'?'Netto':'Brutto')+' = '+eur(v)+(lab?' · gilt jetzt für alle Abrechnungen':''));
+  var todo=arch.filter(function(x){return x.pdf&&x.kind==='slip'&&x.id!==e.id&&!x.edited;});
+  for(var j=0;j<todo.length;j++)await analyze(todo[j]);
+  render();pickSheet(e,field);
 }
 function parseEur(v){v=String(v||'').trim().replace(/\s|€/g,'');if(!v)return null;if(/,\d{1,2}$/.test(v))v=v.replace(/\./g,'').replace(',','.');else v=v.replace(/,/g,'');var n=parseFloat(v);return isNaN(n)?null:Math.round(n*100)/100;}
 
@@ -671,10 +739,23 @@ async function importPdf(){
   }catch(x){toast('Import fehlgeschlagen: '+errText(x).slice(0,120));}
   finally{setTimeout(function(){extOut=false;},1500);}
 }
-async function delEntry(e){
-  if(!confirm('„'+title(e)+'“ wirklich löschen? Die Kopie in Downloads bleibt erhalten.'))return;
-  try{if(L)await L.deleteFile({path:e.path});}catch(x){}
-  arch=arch.filter(function(x){return x.id!==e.id;});saveArch();closeViewer();closeSheet();render();toast('Gelöscht.');
+function delSheet(ids){
+  var items=ids.map(byId).filter(Boolean);if(!items.length)return;
+  var hasDl=items.some(function(e){return e.dlUri;});
+  openSheet('<h3>'+(items.length===1?'„'+esc(title(items[0]))+'“ löschen?':items.length+' Dateien löschen?')+'</h3>'+
+    '<div class="srow"><small>Die Abrechnung'+(items.length===1?'':'en')+' verschwinde'+(items.length===1?'t':'n')+' aus Fox Lohn. Das lässt sich nicht rückgängig machen.</small></div>'+
+    (hasDl?swRow('delDl','Auch Kopie in Downloads löschen','Die Datei unter Download › Fox Lohn wird mit gelöscht'):'')+
+    '<button class="btn pri wide" data-act="delgo" data-ids="'+esc(ids.join(','))+'" style="background:var(--bad);color:#fff">'+ic('trash')+'Löschen</button><button class="btn wide" data-act="close">Abbrechen</button>');
+}
+async function delIds(ids,withDl){
+  var n=0;
+  for(var i=0;i<ids.length;i++){var e=byId(ids[i]);if(!e)continue;
+    try{if(L)await L.deleteFile({path:e.path,dlUri:withDl?(e.dlUri||''):''});}catch(x){}
+    arch=arch.filter(function(x){return x.id!==e.id;});delete sel[e.id];n++;}
+  saveArch();
+  if(vCur&&ids.indexOf(vCur.id)>=0)closeViewer();
+  if(!arch.length)selMode=false;
+  render();toast(n===1?'Gelöscht.':n+' Dateien gelöscht.');
 }
 
 document.addEventListener('click',async function(ev){
@@ -687,13 +768,22 @@ document.addEventListener('click',async function(ev){
     case 'import':importPdf();break;
     case 'view':closeSheet(true);if(e)view(e.id);break;
     case 'vclose':closeViewer();break;
+    case 'pick':if(e)pickSheet(e,b.dataset.f||'netto');break;
+    case 'pickv':if(e)pickValue(e,b.dataset.f,+b.dataset.li,+b.dataset.k);break;
+    case 'edel':if(e)delSheet([e.id]);break;
+    case 'delgo':{var ids=String(b.dataset.ids||'').split(',').filter(Boolean),wd=$('#delDl')?$('#delDl').checked:false;set.delDl=wd;save('lo-set',set);closeSheet();await new Promise(function(r){setTimeout(r,200);});await delIds(ids,wd);if(selMode){selMode=false;sel={};render();}break;}
+    case 'selon':selMode=true;sel={};renderArch();break;
+    case 'seloff':selMode=false;sel={};renderArch();break;
+    case 'selall':{var allOn=arch.every(function(x){return sel[x.id];});sel={};if(!allOn)arch.forEach(function(x){sel[x.id]=true;});renderArch();break;}
+    case 'selt':if(e){sel[e.id]=!sel[e.id];renderArch();}break;
+    case 'seldel':{var ids2=Object.keys(sel).filter(function(k){return sel[k];});if(ids2.length)delSheet(ids2);break;}
     case 'vpw':if(e){var pv=String($('#vpw').value||'');if(!pv){toast('Bitte das Kennwort eintragen.');break;}tryPw(e,pv,$('#vpwsave').checked);}break;
     case 'zoom':{vZoom=Math.max(.6,Math.min(3,vZoom*(b.dataset.z==='1'?1.35:1/1.35)));drawPages();break;}
     case 'vedit':if(vCur)editSheet(vCur);break;
     case 'vshare':if(vCur&&L){extOut=true;try{await L.share({path:vCur.path,title:title(vCur)});}catch(x){toast('Teilen nicht möglich.');}setTimeout(function(){extOut=false;},3000);}break;
     case 'vopen':if(vCur&&L){extOut=true;try{await L.openWith({path:vCur.path});}catch(x){toast('Keine App zum Öffnen von PDFs gefunden.');}setTimeout(function(){extOut=false;},3000);}break;
     case 'vdl':if(vCur&&L){try{var r=await L.copyOut({path:vCur.path,name:(vCur.kind==='slip'&&vCur.m?'Abrechnung '+vCur.y+'-'+String(vCur.m).padStart(2,'0'):title(vCur))+'.pdf'});toast('Gespeichert unter '+r.dl);}catch(x){toast('Speichern fehlgeschlagen: '+errText(x).slice(0,100));}}break;
-    case 'vdel':if(vCur)delEntry(vCur);break;
+    case 'vdel':if(vCur)delSheet([vCur.id]);break;
     case 'ekind':{Array.prototype.forEach.call(document.querySelectorAll('#ekinds .chip'),function(c){c.setAttribute('aria-pressed',String(c===b));});break;}
     case 'esave':{
       if(!e)break;var kb=$('#ekinds .chip[aria-pressed="true"]');
