@@ -1439,6 +1439,40 @@ public class LohnPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
+            String sub = call.getString("subject", "");
+            if (sub != null && !sub.isEmpty()) {
+                i.putExtra(Intent.EXTRA_SUBJECT, sub);
+            }
+            Intent ch = Intent.createChooser(i, "Senden an");
+            ch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(ch);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void mailTo(PluginCall call) {
+        try {
+            String to = call.getString("to", "");
+            Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(to == null ? "" : to)));
+            i.putExtra(Intent.EXTRA_SUBJECT, call.getString("subject", ""));
+            i.putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Keine Mail-App gefunden");
+        }
+    }
+
     // ---------------- Export / Import (Steuerberater-Paket, Sicherung) ----------------
 
     @PluginMethod
