@@ -85,7 +85,7 @@ textarea{min-height:84px;resize:none;font-size:18px;line-height:1.4}
 .empty svg{width:64px;height:64px}
 
 /* Navigation unten */
-.bnav{flex:none;display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
+.bnav{flex:none;display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
 .bnav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;font-size:12px;font-weight:600;color:var(--muted)}
 .bnav button .pill{width:56px;height:30px;border-radius:15px;display:grid;place-items:center}
 .bnav button[aria-current="page"]{color:var(--fg)}
@@ -178,6 +178,20 @@ input[type=number],input[type=url]{width:100%;border:0;border-radius:12px;backgr
 .pl .pr .chips{gap:6px}
 .amtchip{border:1.5px solid var(--line);background:var(--bg);border-radius:10px;padding:6px 10px;font-weight:700;font-size:15px}
 .amtchip.cur{border-color:var(--accent);color:var(--accent)}
+/* Schichtkalender */
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal .wd{text-align:center;font-size:12px;font-weight:700;color:var(--muted);padding:2px 0}
+.cal button{aspect-ratio:1/1.05;border:0;border-radius:12px;background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:13px;color:var(--fg);box-shadow:0 1px 0 var(--line);padding:0}
+.cal button b{font:800 15px/1 var(--font-display)}
+.cal button small{font-size:10px;line-height:1;color:var(--muted);max-width:100%;overflow:hidden;white-space:nowrap}
+.cal button.sun>span:first-child,.cal button.hol>span:first-child{color:var(--bad)}
+.cal button.today{box-shadow:0 0 0 2px var(--accent) inset}
+.cal .ph{visibility:hidden}
+.brush{border:2px solid transparent}
+.brush[aria-pressed="true"]{border-color:var(--fg)}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px 8px;align-items:center;font-size:13px}
+.cmp .h{font-size:12px;color:var(--muted);font-weight:700}
+.cmp .r{text-align:right;white-space:nowrap}
 /* Betrachter */
 #viewer{position:fixed;inset:0;z-index:35;background:#2a2a30;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .25s ease;padding-top:env(safe-area-inset-top,0px)}
 #viewer.open{transform:none}
@@ -223,6 +237,7 @@ input[type=number],input[type=url]{width:100%;border:0;border-radius:12px;backgr
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V8M6 14l6-6 6 6M4 4h16"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-portal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/><path d="M12 12v5M9.5 14.5 12 17l2.5-2.5"/></symbol>
@@ -234,7 +249,7 @@ input[type=number],input[type=url]{width:100%;border:0;border-radius:12px;backgr
 
 <header class="head">
   <div class="logo"><svg viewBox="0 0 112 108" aria-hidden="true"><use href="#fox"/></svg></div>
-  <div class="brand"><b>Fox Lohn</b><small>Abrechnungen <span>immer dabei</span></small></div>
+  <button class="brand" data-act="persons" style="border:0;background:none;text-align:left;padding:0;color:inherit"><b>Fox Lohn</b><small id="psub">Abrechnungen <span>immer dabei</span></small></button>
   <button class="ib" data-act="settings" aria-label="Einstellungen"><svg class="i"><use href="#i-gear"/></svg></button>
 </header>
 
@@ -244,6 +259,7 @@ input[type=number],input[type=url]{width:100%;border:0;border-radius:12px;backgr
   <button data-tab="home" aria-current="page"><span class="pill"><svg class="i"><use href="#i-home"/></svg></span>Start</button>
   <button data-tab="arch"><span class="pill"><svg class="i"><use href="#i-list"/></svg></span>Archiv</button>
   <button data-tab="year"><span class="pill"><svg class="i"><use href="#i-chart"/></svg></span>Übersicht</button>
+  <button data-tab="shift"><span class="pill"><svg class="i"><use href="#i-cal"/></svg></span>Schichten</button>
 </nav>
 
 <div id="viewer" aria-hidden="true">
@@ -286,13 +302,20 @@ var tT;function toast(m,ms){var t=$('#toast');t.textContent=m;t.classList.add('o
 
 var ADOBE='com.adobe.reader';
 var set=Object.assign({rem:false,remDay:31,remHour:18,wNum:true,delDl:true,adobe:true,autoOpen:true,url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
-var arch=load('lo-arch',[]);
+/* ---------- Personen (getrennte Archive) ---------- */
+var profs=load('lo-profs',null)||[{id:'p1',name:'Ich'}];
+var pid=load('lo-pid','p1');if(!profs.some(function(x){return x.id===pid;}))pid=profs[0].id;
+function K(b){return pid==='p1'?b:b+'@'+pid;}
+function prof(){for(var i=0;i<profs.length;i++)if(profs[i].id===pid)return profs[i];return profs[0];}
+var pset=Object.assign({url:(load('lo-set',{}).url)||DEF_URL},load(K('lo-pset'),{}));
+function savePset(){save(K('lo-pset'),pset);}
+var arch=load(K('lo-arch'),[]);
 var cmpSel=null;
 var tab='home', yearSel=null, newSince=[], selMode=false, sel={};
 var L=plug('Lohn');
 function saveSet(){save('lo-set',set);syncNative();}
-function saveArch(){save('lo-arch',arch);syncNative();}
-function syncNative(){if(!L)return;try{L.config({copyToDl:!!set.copyDl,secure:!!set.secure,autoOpen:!!(set.adobe&&set.autoOpen),pdfPkg:set.adobe?ADOBE:'',known:arch.map(function(e){return e.hash;}).filter(Boolean)});}catch(e){}}
+function saveArch(){save(K('lo-arch'),arch);syncNative();}
+function syncNative(){if(!L)return;try{L.config({pid:pid,copyToDl:!!set.copyDl,secure:!!set.secure,autoOpen:!!(set.adobe&&set.autoOpen),pdfPkg:set.adobe?ADOBE:'',known:arch.map(function(e){return e.hash;}).filter(Boolean)});}catch(e){}}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function byId(id){for(var i=0;i<arch.length;i++)if(arch[i].id===id)return arch[i];return null;}
 function title(e){
@@ -319,7 +342,7 @@ function pdfLib(){
 }
 function b64bytes(b){var s=atob(b),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u;}
 var pdfPass='';
-async function loadPdfPass(){if(!L)return;try{pdfPass=(await L.getPdfPass()).pass||'';}catch(e){}}
+async function loadPdfPass(){if(!L)return;try{pdfPass=(await L.getPdfPass({pid:pid})).pass||'';}catch(e){}}
 function isPwErr(x){return x&&(x.name==='PasswordException'||/password/i.test(String(x.message||'')));}
 async function openDoc(e,pw){
   var lib=await pdfLib();
@@ -397,8 +420,8 @@ function findPeriod(lines,name){
   if((m2=n.toLowerCase().match(new RegExp(MRE+'[-_ ]?(20\\d\\d)'))))return {m:monIdx(m2[1]),y:+m2[2]};
   return null;
 }
-var rules=load('lo-rules',{});
-(function(){var ch=false;['netto','brutto'].forEach(function(f){var r=rules[f];if(r&&r.oe==null){r.oe=0;delete r.occ;ch=true;}});if(ch)save('lo-rules',rules);})();
+var rules=load(K('lo-rules'),{});
+(function(){var ch=false;['netto','brutto'].forEach(function(f){var r=rules[f];if(r&&r.oe==null){r.oe=0;delete r.occ;ch=true;}});if(ch)save(K('lo-rules'),rules);})();
 function normLabel(l){return String(l).replace(AMT,' ').replace(/[\d.,:;%€\/()*+=_-]+/g,' ').toLowerCase().replace(/\s+/g,' ').trim().slice(0,60);}
 function lineAmounts(l){return (l.match(AMT)||[]).map(deNum).filter(function(n){return !isNaN(n);});}
 function ruleAmount(lines,r,f){
@@ -429,9 +452,12 @@ var XF=[
   {k:'sonn',t:'Sonn-/Feiertag',g:'zul',re:/sonntag|feiertag|so\.? ?\/ ?fe|sonn-|feiert/},
   {k:'ueber',t:'Überstunden (€)',g:'zul',re:/überstund|ueberstund|mehrarbeit|überst\.|mehrstunden/},
   {k:'sonder',t:'Sonderzahlung',g:'zul',re:/weihnacht|urlaubsgeld|sonderzahlung|jahressonder|einmalzahlung|prämie|praemie|nachzahlung|inflationsausgleich|t-?zug|tarifl.{0,12}zusatz|gratifikation|13\.? ?monat/},
+  {k:'grund',t:'Grundlohn',g:'lohn',re:/stundenlohn|grundlohn|monatslohn|grundgehalt|tariflohn|tarifgehalt|grundvergütung|grundverguetung|^lohn\b|^gehalt\b/,ex:/fortzahlung|urlaub|krank|feiertag/},
   {k:'std',t:'Stunden',g:'std',type:'h'},
   {k:'ustd',t:'Überstunden (Std.)',g:'std',type:'h'},
-  {k:'url',t:'Resturlaub (Tage)',g:'url',type:'d'}
+  {k:'url',t:'Resturlaub (Tage)',g:'url',type:'d'},
+  {k:'urlg',t:'Urlaub genommen (Tage)',g:'abs',type:'d',re:/urlaubsentgelt|urlaubslohn|urlaub genommen|genommener urlaub|urlaubstage|^urlaub\b|bezahlter urlaub/,ex:/rest|anspruch|geld/},
+  {k:'krank',t:'Krank (Tage)',g:'abs',type:'d',re:/krank|lohnfortzahlung|entgeltfortzahlung|\befz\b/,ex:/kasse|versicher|kv/}
 ];
 var XK={};XF.forEach(function(f){XK[f.k]=f;});
 var EXG=/jahr|kumul|bisher|lfd\.? ?j|ytd|summe.*vorjahr/;
@@ -445,11 +471,16 @@ function moneyX(lines,f,brutto,netto,colOff){
     var low=lines[i].toLowerCase();
     if(!f.re.test(low)||(f.ex&&f.ex.test(low))||EXG.test(low))continue;
     if(f.g==='ded'&&/netto|auszahlung/.test(low))continue;
-    var a=amountsNoPct(lines[i]).map(Math.abs).filter(function(n){return n>=0.5&&n<cap;});
+    var raw=amountsNoPct(lines[i]).map(Math.abs).filter(function(n){return n>=0.5;}),a=raw.filter(function(n){return n<cap;});
     if(!a.length)continue;
     var v;
     if(f.g==='ded')v=Math.min.apply(null,a);
-    else{var off=colOff||0;v=a.length>off?a[a.length-1-off]:a[a.length-1];if(off===0&&a.length>1&&brutto&&v>brutto*0.5)v=a[a.length-2];}
+    else{
+      var off=colOff||0;v=raw.length>off?raw[raw.length-1-off]:raw[raw.length-1];
+      if(v>=cap){v=null;for(var q=raw.length-1;q>=0;q--)if(raw[q]<cap){v=raw[q];break;}}
+      if(v==null)continue;
+      if(off===0&&raw.length>1&&brutto&&v>brutto*0.5)v=raw[raw.length-2];
+    }
     if(f.g==='ded'){return v;}
     sum+=v;hit=true;
   }
@@ -472,19 +503,43 @@ function urlaubX(lines){
   }
   return null;
 }
+function absX(lines,f){
+  for(var i=0;i<lines.length;i++){
+    var low=lines[i].toLowerCase();if(!f.re.test(low)||(f.ex&&f.ex.test(low))||EXG.test(low))continue;
+    var m=low.match(/(\d{1,2}(?:,\d{1,2})?)\s*(?:arbeitstage|kalendertage|tage|tag|tg\.?|at|kt)\b/);
+    if(m){var n=parseFloat(m[1].replace(',','.'));if(n>0&&n<=31)return n;}
+    var h=low.match(/(\d{1,3}(?:,\d{1,2})?)\s*(?:std\.?|stunden|h)\b/);
+    if(h){var hn=parseFloat(h[1].replace(',','.'));if(hn>0&&hn<=250)return Math.round(hn/8*10)/10;}
+  }
+  return null;
+}
 function extractX(lines,r){
   var x={};
   XF.forEach(function(f){
     var rv=rules[f.k]?ruleAmount(lines,rules[f.k],f):null;
     if(rv!=null){x[f.k]=rv;return;}
     var v=null;
-    if(f.g==='ded'||f.g==='zul')v=moneyX(lines,f,r.brutto,r.netto,r.colOff);
+    if(f.g==='ded'||f.g==='zul'||f.g==='lohn')v=moneyX(lines,f,r.brutto,r.netto,r.colOff);
+    else if(f.g==='abs')v=absX(lines,f);
     else if(f.k==='std')v=hoursX(lines,/stundenlohn|grundlohn|arbeitsstunden|anwesenheit|ist[- ]?stunden|bezahlte stunden|lohnstunden|\bstd\.?\s*lohn/);
     else if(f.k==='ustd')v=hoursX(lines,/überstund|ueberstund|mehrarbeit|mehrstunden/);
     else if(f.k==='url')v=urlaubX(lines);
     if(v!=null)x[f.k]=v;
   });
   return x;
+}
+var LZ=[['3','Bruttoarbeitslohn','Anlage N – Bruttoarbeitslohn'],['4','Einbehaltene Lohnsteuer','Anlage N – Lohnsteuer'],['5','Solidaritätszuschlag','Anlage N – Solidaritätszuschlag'],
+  ['6','Kirchensteuer (Arbeitnehmer)','Anlage N – Kirchensteuer'],['15','Kurzarbeitergeld, Zuschuss Mutterschaftsgeld u. a.','Anlage N – Lohnersatzleistungen'],
+  ['17','Steuerfreie Arbeitgeberleistungen für Fahrten zur Arbeit','Anlage N – wird bei der Pendlerpauschale angerechnet'],
+  ['22a','Rentenversicherung – Arbeitgeberanteil','Anlage Vorsorgeaufwand'],['23a','Rentenversicherung – Arbeitnehmeranteil','Anlage Vorsorgeaufwand'],
+  ['24a','Zuschuss Arbeitgeber zur Krankenversicherung','Anlage Vorsorgeaufwand'],['25','Krankenversicherung – Arbeitnehmer','Anlage Vorsorgeaufwand'],
+  ['26','Pflegeversicherung – Arbeitnehmer','Anlage Vorsorgeaufwand'],['27','Arbeitslosenversicherung – Arbeitnehmer','Anlage Vorsorgeaufwand']];
+function parseLstb(lines){
+  var z={};
+  lines.forEach(function(l){var m=l.match(/^\s*(\d{1,2})([a-e]?)\.?\s+(?:([a-e])\)\s*)?(.*)$/);if(!m)return;var key=m[1]+(m[2]||m[3]||''),a=amountsNoPct(m[4]);if(a.length&&z[key]==null)z[key]=a[a.length-1];});
+  var lab=[['3',/bruttoarbeitslohn/],['4',/einbehaltene lohnsteuer/],['5',/solidaritätszuschlag/],['6',/kirchensteuer des arbeitnehmers/],['23a',/arbeitnehmeranteil.{0,40}rentenvers/],['25',/arbeitnehmerbeiträge zur gesetzlichen krankenvers/],['26',/arbeitnehmerbeiträge zur sozialen pflegevers/],['27',/arbeitnehmerbeiträge zur arbeitslosenvers/]];
+  lab.forEach(function(p){if(z[p[0]]!=null)return;for(var i=0;i<lines.length;i++){if(p[1].test(lines[i].toLowerCase())){var a=amountsNoPct(lines[i]);if(a.length){z[p[0]]=a[a.length-1];break;}}}});
+  return z;
 }
 function getV(e,k){return k==='netto'||k==='brutto'?e[k]:(e.x||{})[k];}
 function setV(e,k,v){if(k==='netto'||k==='brutto')e[k]=v;else{e.x=e.x||{};if(v==null)delete e.x[k];else e.x[k]=v;}}
@@ -512,6 +567,8 @@ async function analyze(e,force){
   try{
     var doc=await openDoc(e),lines=await docLines(doc);doc.destroy();
     var r=parseSlip(lines,e.name);
+    var wd={};lines.forEach(function(l){normLabel(l).split(' ').forEach(function(w){if(w.length>2)wd[w]=1;});});e.idx=Object.keys(wd).join(' ').slice(0,3000);
+    if(r.kind==='lstb')e.lz=parseLstb(lines);
     if(force||!e.edited){e.kind=r.kind;if(r.m)e.m=r.m;if(r.y)e.y=r.y;if(r.netto!=null)e.netto=r.netto;if(r.brutto!=null)e.brutto=r.brutto;e.auto=true;}
     if(r.x){var man=e.man||{},nx={};Object.keys(e.x||{}).forEach(function(k){if(man[k]&&!force)nx[k]=e.x[k];});Object.keys(r.x).forEach(function(k){if(!man[k]||force)nx[k]=r.x[k];});e.x=nx;}
     e.scanned=true;
@@ -538,7 +595,9 @@ async function reconcile(){
     var r=await L.listFiles(),have={};(r.files||[]).forEach(function(f){have[f.path]=f;});
     var before=arch.length;arch=arch.filter(function(e){return have[e.path];});
     var known={};arch.forEach(function(e){known[e.path]=1;});
-    var orphans=(r.files||[]).filter(function(f){return !known[f.path];});
+    profs.forEach(function(x){if(x.id!==pid)load(x.id==='p1'?'lo-arch':'lo-arch@'+x.id,[]).forEach(function(e){known[e.path]=1;});});
+    // verwaiste Dateien nur übernehmen, wenn es eine einzige Person gibt
+    var orphans=profs.length>1?[]:(r.files||[]).filter(function(f){return !known[f.path];});
     for(var i=0;i<orphans.length;i++){
       var f=orphans[i],nm=f.path.split('/').pop().replace(/^\d+_/,'');
       var e={id:uid(),path:f.path,name:nm,size:f.size,pdf:/\.pdf$/i.test(nm),t:Date.now(),src:'restore',kind:'slip'};
@@ -551,7 +610,7 @@ async function reconcile(){
 /* ================= Ansichten ================= */
 function go(t){if(t!=='arch'){selMode=false;sel={};}tab=t;save('lo-tab',t);Array.prototype.forEach.call(document.querySelectorAll('.bnav button'),function(b){if(b.dataset.tab===t)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});render();$('#main').scrollTop=0;}
 document.getElementById('bnav').addEventListener('click',function(e){var b=e.target.closest('button[data-tab]');if(b)go(b.dataset.tab);});
-function render(){if(tab==='arch')renderArch();else if(tab==='year')renderYear();else renderHome();updateWidget();}
+function render(){if(tab==='arch')renderArch();else if(tab==='year')renderYear();else if(tab==='shift')renderShift();else renderHome();updateWidget();}
 
 function itemHtml(e){
   var sub=[];
@@ -559,7 +618,8 @@ function itemHtml(e){
   if(e.kind==='slip'&&!(e.m&&e.y))sub.push('Monat fehlt');
   else sub.push(kindName(e.kind));
   if(e.brutto!=null&&e.kind==='slip')sub.push('Brutto '+eur(e.brutto));
-  if(e.size)sub.push(mb(e.size));
+  if(e.note)sub.push('📝 '+e.note.slice(0,40));
+  else if(e.size)sub.push(mb(e.size));
   var badge=e.kind==='slip'&&e.m?MONK[e.m-1]:e.kind==='lstb'?'LStB':'PDF';
   if(selMode)return '<button class="item" data-act="selt" data-id="'+e.id+'" aria-pressed="'+(!!sel[e.id])+'"><span class="ck">'+ic('check')+'</span><div class="tx"><b>'+esc(title(e))+'</b><small>'+esc(sub.join(' · '))+'</small></div>'+(e.kind==='slip'&&e.netto!=null?'<div class="amt">'+eur(e.netto)+'</div>':'')+'</button>';
   return '<button class="item" data-act="view" data-id="'+e.id+'"><div class="ico'+(e.kind==='slip'?'':' doc')+'">'+badge+'</div>'+
@@ -616,25 +676,39 @@ function renderHome(){
   }
   $('#main').innerHTML=h+'</div>';
 }
+var aq='';
+function matchQ(e,q){
+  if(!q)return true;
+  var hay=[title(e),e.name,e.note,kindName(e.kind),e.idx,e.y,(e.m?MON[e.m-1]:'')].join(' ').toLowerCase();
+  Object.keys(e.x||{}).forEach(function(k){if(XK[k])hay+=' '+XK[k].t.toLowerCase();});
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(function(w){return hay.indexOf(w)>=0;});
+}
+function archListHtml(){
+  var nsel=Object.keys(sel).filter(function(k){return sel[k];}).length,h='';
+  sortArch();var cy=null,list=arch.filter(function(e){return matchQ(e,aq);});
+  if(!list.length)return '<p class="hint" style="text-align:center;margin-top:20px">Nichts gefunden für „'+esc(aq)+'“.</p>';
+  list.forEach(function(e){
+    var y=e.y||'Ohne Datum';
+    if(y!==cy){if(cy!==null)h+='</div>';h+='<div class="yr">'+esc(y)+'</div><div class="list">';cy=y;}
+    h+=itemHtml(e);
+  });
+  h+='</div>';
+  if(selMode)h+='<div class="selbar"><b>'+nsel+' ausgewählt</b><button class="btn sm" data-act="seloff">Abbrechen</button><button class="btn sm pri" data-act="seldel"'+(nsel?'':' disabled')+'>'+ic('trash')+'Löschen</button></div>';
+  else h+='<p class="hint" style="text-align:center">'+(aq?list.length+' von ':'')+arch.length+(arch.length===1?' Datei':' Dateien')+' · nur auf deinem Handy gespeichert · zum Löschen „Auswählen“</p>';
+  return h;
+}
 function renderArch(){
-  var nsel=Object.keys(sel).filter(function(k){return sel[k];}).length;
   var h='<div class="view"><div class="row" style="justify-content:space-between"><h2>Archiv</h2><div class="row">'+
     (arch.length?(selMode?'<button class="btn sm" data-act="selall">Alle</button>':'<button class="btn sm" data-act="selon">'+ic('check')+'Auswählen</button>'):'')+
     (selMode?'':'<button class="btn sm" data-act="import">'+ic('up')+'Importieren</button>')+'</div></div>';
   if(!arch.length){
     h+='<div class="empty"><svg viewBox="0 0 112 108"><use href="#fox"/></svg><b>Noch keine Abrechnungen</b><span>Öffne das Lohnportal und lade eine Abrechnung herunter – oder importiere PDFs, die schon auf dem Handy sind.</span><button class="btn pri" data-act="portal">'+ic('portal')+'Lohnportal öffnen</button></div>';
   }else{
-    sortArch();var cy=null;
-    arch.forEach(function(e){
-      var y=e.y||'Ohne Datum';
-      if(y!==cy){if(cy!==null)h+='</div>';h+='<div class="yr">'+esc(y)+'</div><div class="list">';cy=y;}
-      h+=itemHtml(e);
-    });
-    h+='</div>';
-    if(selMode)h+='<div class="selbar"><b>'+nsel+' ausgewählt</b><button class="btn sm" data-act="seloff">Abbrechen</button><button class="btn sm pri" data-act="seldel"'+(nsel?'':' disabled')+'>'+ic('trash')+'Löschen</button></div>';
-    else h+='<p class="hint" style="text-align:center">'+arch.length+(arch.length===1?' Datei':' Dateien')+' · nur auf deinem Handy gespeichert · zum Löschen „Auswählen“</p>';
+    h+='<input type="search" id="aq" placeholder="Suchen: Monat, Weihnachtsgeld, Notiz …" value="'+esc(aq)+'" autocomplete="off" style="width:100%;border:0;border-radius:14px;background:var(--surface);padding:12px 14px;box-shadow:0 1px 0 var(--line)">'+
+      '<div id="alist">'+archListHtml()+'</div>';
   }
   $('#main').innerHTML=h+'</div>';
+  var qi=$('#aq');if(qi)qi.addEventListener('input',function(){aq=qi.value;$('#alist').innerHTML=archListHtml();});
 }
 function yearMap(s,y){var m={};s.forEach(function(e){if(e.y===y&&!m[e.m])m[e.m]=e;});return m;}
 function ystats(bym){var r={n:0,b:0,nn:0,nb:0,max:0,best:null};Object.keys(bym).forEach(function(k){var e=bym[k];if(e.netto!=null){r.n+=e.netto;r.nn++;if(!r.best||e.netto>r.best.netto)r.best=e;r.max=Math.max(r.max,e.netto);}if(e.brutto!=null){r.b+=e.brutto;r.nb++;}});return r;}
@@ -679,6 +753,37 @@ function zulBox(bym,pm,py){
     h+='<tr><td style="padding:6px;color:var(--muted)">Ø/Monat Δ</td>'+cols.map(function(f){var a=sumX(bym,f.k),b=sumX(pm,f.k);if(!a||!b)return '<td style="text-align:right;padding:6px">–</td>';var d=a.t/a.n-b.t/b.n;return '<td style="text-align:right;padding:6px;font-weight:700;color:'+(d>=0?'var(--good)':'var(--bad)')+'">'+(d>=0?'+':'−')+(f.type?String(Math.round(Math.abs(d)*10)/10).replace('.',','):eur(Math.abs(d)).replace(/\s?€/,''))+'</td>';}).join('')+'</tr>';
   }
   return h+'</tbody></table></div><small class="hint">Beträge in € (Stunden in Std.). Werte in der PDF antippen, um falsch erkannte Spalten zu korrigieren.</small></div>';
+}
+/* ---------- Inflation (VPI, Destatis) und Rente (DRV) ---------- */
+var INF0={2015:0.7,2016:0.4,2017:1.7,2018:1.9,2019:1.4,2020:0.5,2021:3.1,2022:6.9,2023:5.9,2024:2.2,2025:2.2,2026:2.4};
+var INF_EST={2026:true};
+function infl(y){var o=set.inf||{};return o[y]!=null?o[y]:(INF0[y]!=null?INF0[y]:2.0);}
+function priceLvl(y){var p=1,y0=2015;if(y>=y0)for(var k=y0+1;k<=y;k++)p*=1+infl(k)/100;else for(var j=y;j<y0;j++)p/=1+infl(j+1)/100;return p;}
+function realTo(v,y,to){return v*priceLvl(to)/priceLvl(y);}
+var DENT={2020:39167,2021:40463,2022:42053,2023:45358,2024:47085,2025:50493,2026:51944},RWERT=42.52;
+function absBox(bym,pm,py){
+  var u=sumX(bym,'urlg'),k=sumX(bym,'krank'),cu=calAbs(yearSel,'U'),ck=calAbs(yearSel,'K');
+  if(!u&&!k&&!cu&&!ck)return '';
+  var pu=pm?sumX(pm,'urlg'):null,pk=pm?sumX(pm,'krank'):null;
+  function row(t,a,b,c){return '<div class="srow line" style="background:var(--surface2)"><div><b>'+t+'</b><br><small>'+(c?'Schichtkalender: '+c+' Tage':'')+'</small></div><div style="text-align:right"><b>'+(a?fmtF('url',a.t):'–')+'</b><br><small class="hint">'+(b?py+': '+fmtF('url',b.t):'')+'</small></div></div>';}
+  return '<div class="box"><b>Urlaub und Krank '+yearSel+'</b><div class="list">'+row('Urlaub genommen',u,pu,cu)+row('Krank',k,pk,ck)+'</div><small class="hint">Aus den Abrechnungen gelesen (Stunden ÷ 8 = Tage) und, wenn eingetragen, aus deinem Schichtkalender.</small></div>';
+}
+function renteBox(bym){
+  var r=sumX(bym,'rv');if(!r)return '';
+  var de=DENT[yearSel]||DENT[2026],rvb=r.t/0.093,ep=rvb/de,full=ep/r.n*12;
+  return '<div class="box"><b>Rente: was '+yearSel+' dazukommt</b>'+
+    '<div class="kpis"><div class="kpi"><small>Rentenpunkte</small><b>≈ '+String(Math.round(ep*1000)/1000).replace('.',',')+'</b></div><div class="kpi"><small>Monatsrente dazu</small><b>≈ '+eur(ep*RWERT)+'</b></div></div>'+
+    (r.n<12?'<small class="hint">Bisher '+r.n+' Monate. Hochgerechnet aufs ganze Jahr: ≈ '+String(Math.round(full*100)/100).replace('.',',')+' Punkte ≈ '+eur(full*RWERT)+' Monatsrente.</small>':'')+
+    '<small class="hint">Grobe Schätzung: rentenpflichtiges Brutto ≈ RV-Beitrag ÷ 9,3 %, geteilt durch das Durchschnittsentgelt '+yearSel+' ('+eur(de).replace(',00','')+(yearSel>=2025?', vorläufig':'')+'), mal Rentenwert 42,52 € (seit 1.7.2026). Verbindlich ist nur deine Renteninformation der DRV.</small></div>';
+}
+function lstbBtn(){var ls=arch.filter(function(e){return e.kind==='lstb'&&e.y===yearSel;})[0];return ls?'<button class="btn wide" data-act="lstbinfo" data-id="'+ls.id+'">'+ic('doc')+'Werte für die Steuererklärung '+yearSel+'</button>':'';}
+function lstbSheet(e){
+  var z=e.lz||{},rows=LZ.filter(function(r){return z[r[0]]!=null;});
+  openSheet('<h3>Lohnsteuerbescheinigung '+(e.y||'')+'</h3><small class="hint">Diese Werte brauchst du (oder dein Steuerberater) für die Steuererklärung.</small>'+
+    (rows.length?'<div class="list" style="gap:6px">'+rows.map(function(r){return '<div class="srow" style="background:var(--surface2);gap:2px"><div style="display:flex;justify-content:space-between;gap:8px"><span><b>Zeile '+r[0]+'</b> · '+esc(r[1])+'</span><b style="white-space:nowrap">'+eur(z[r[0]])+'</b></div><small>→ '+esc(r[2])+'</small></div>';}).join('')+'</div>':
+      '<div class="srow"><small>Fox Lohn konnte in dieser PDF keine Zeilen erkennen. Öffne sie und lies die Werte direkt ab.</small></div>')+
+    '<small class="hint">Ohne Gewähr, keine Steuerberatung. Prüfe die Werte am Original – die Zeilen-Nummern der Steuerformulare ändern sich manchmal von Jahr zu Jahr.</small>'+
+    '<button class="btn wide" data-act="view" data-id="'+e.id+'">'+ic('doc')+'Original ansehen</button><button class="btn wide" data-act="close">Schließen</button>');
 }
 function renderYear(){
   var s=slips(),years={};s.forEach(function(e){years[e.y]=1;});
@@ -727,7 +832,7 @@ function renderYear(){
     else h+='<div class="bar none"><span>'+MONK[m-1]+'</span>'+tr+em+'</div>';
   }
   h+='</div>'+(ins0(bym)?'<small class="hint">★ Sonderzahlung · ⚠ weicht mehr als 12 % vom üblichen Netto ab</small>':'')+'</div>';
-  h+=dedBox(bym,pm,py)+zulBox(bym,pm,py);
+  h+=dedBox(bym,pm,py)+zulBox(bym,pm,py)+tarifBox(bym)+absBox(bym,pm,py)+renteBox(bym)+lstbBtn();
   h+='<button class="btn wide" data-act="stb" data-y="'+yearSel+'">'+ic('share')+'Paket für den Steuerberater '+yearSel+'</button>';
   if(ys.length>1){
     var asc=ys.slice().sort(function(a,b){return a-b;}),all=asc.map(function(y){var t=ystats(yearMap(s,y));return {y:y,st:t,av:t.nn?t.n/t.nn:null,ab:t.nb?t.b/t.nb:null};});
@@ -745,6 +850,10 @@ function renderYear(){
       h+='<div class="srow" style="background:var(--surface2)"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Seit <b>'+first.y+'</b> pro Monat</span>'+dtag(d,first.av)+'</div>'+
         '<b style="font-size:15px;color:'+(d>=0?'var(--good)':'var(--bad)')+'">'+(d>=0?'Du bekommst heute '+eur(d)+' mehr netto im Monat als '+first.y+'.':'Du bekommst heute '+eur(-d)+' weniger netto im Monat als '+first.y+'.')+'</b>'+
         '<small>Bestes Jahr: '+best.y+' mit Ø '+eur(best.av)+'</small></div>';
+      var rf=realTo(first.av,first.y,last.y),rd=last.av-rf;
+      h+='<div class="srow" style="background:var(--surface2)"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span><b>Real</b> (nach Inflation) seit '+first.y+'</span>'+dtag(rd,rf)+'</div>'+
+        '<small>Dein Ø Netto von '+first.y+' wäre heute wegen der Preissteigerung '+eur(rf)+' wert. '+(rd>=0?'Du kannst dir also heute <b style="color:var(--good)">mehr</b> leisten als '+first.y+'.':'Du kannst dir also heute <b style="color:var(--bad)">weniger</b> leisten als '+first.y+' – trotz mehr Geld auf dem Konto.')+'</small>'+
+        '<small class="hint">Inflation laut Statistischem Bundesamt'+(INF_EST[last.y]&&(set.inf||{})[last.y]==null?'; '+last.y+' ist geschätzt ('+String(infl(last.y)).replace('.',',')+' %), änderbar in den Einstellungen':'')+'.</small></div>';
     }
     h+='<div style="overflow-x:auto;margin:0 -4px"><table style="border-collapse:collapse;font-size:13.5px;width:100%;white-space:nowrap"><thead><tr><th style="text-align:left;padding:6px 4px;color:var(--muted)"></th>'+
       ys.map(function(y){return '<th style="text-align:right;padding:6px 6px;color:'+(y===yearSel?'var(--accent)':'var(--muted)')+'">'+y+'</th>';}).join('')+'</tr></thead><tbody>';
@@ -789,7 +898,7 @@ async function tryPw(e,pw,keep){
   try{
     if(vDoc){vDoc.destroy();vDoc=null;}
     vDoc=await openDoc(e,pw);
-    if(keep&&L){try{await L.savePdfPass({pass:pw});pdfPass=pw;toast('Kennwort gespeichert.');}catch(x){toast(errText(x).slice(0,120));}}
+    if(keep&&L){try{await L.savePdfPass({pass:pw,pid:pid});pdfPass=pw;toast('Kennwort gespeichert.');}catch(x){toast(errText(x).slice(0,120));}}
     else if(!pdfPass)pdfPass=pw;
     await drawPages();
     await rescanLocked();
@@ -834,6 +943,7 @@ function editSheet(e){
     '<div class="two"><div class="fld"><label for="en">Netto (Auszahlung) €</label><input type="text" id="en" inputmode="decimal" value="'+esc(num(e.netto))+'" placeholder="0,00"></div>'+
     '<div class="fld"><label for="eb">Brutto €</label><input type="text" id="eb" inputmode="decimal" value="'+esc(num(e.brutto))+'" placeholder="0,00"></div></div>'+
     (e.auto&&!e.edited?'<small>Automatisch aus der PDF gelesen – bitte kurz vergleichen.</small>':'')+'</div>'+
+    '<div class="srow"><div class="fld"><label for="enote">Notiz</label><textarea id="enote" rows="2" placeholder="z. B. Nachzahlung Schichtzulage März" style="width:100%;border:0;border-radius:12px;background:var(--surface2);padding:10px 12px;font:inherit;color:var(--fg);resize:vertical">'+esc(e.note||'')+'</textarea></div></div>'+
     '<details class="srow"><summary style="font-weight:700;cursor:pointer">Weitere Werte (Abzüge, Zulagen, Urlaub)</summary><div class="two" style="margin-top:10px">'+
     XF.map(function(f){var v=(e.x||{})[f.k];return '<div class="fld"><label for="x_'+f.k+'">'+esc(f.t)+(f.type?'':' €')+'</label><input type="text" inputmode="decimal" id="x_'+f.k+'" value="'+(v==null?'':String(f.type?v:Number(v).toFixed(2)).replace('.',','))+'" placeholder="–"></div>';}).join('')+
     '</div><small>Leer = nicht vorhanden. Was du hier änderst, überschreibt Fox Lohn beim Neu-Auslesen nicht.</small></details>'+
@@ -868,7 +978,7 @@ async function pickValue(e,field,li,k){
   var f=XK[field],l=pickLines.lines[li],a=tokensFor(f,l),v=a[k],lab=normLabel(l),occ=0;
   for(var i=pickLines.lines.length-1;i>li;i--){var nl=normLabel(pickLines.lines[i]);if(tokensFor(f,pickLines.lines[i]).length&&nl&&(nl===lab||nl.indexOf(lab)>=0||(nl.length>=4&&lab.indexOf(nl)>=0)))occ++;}
   setV(e,field,v);if(e.man)delete e.man[field];
-  if(lab){rules[field]={label:lab,k:k,n:a.length,oe:occ};save('lo-rules',rules);}
+  if(lab){rules[field]={label:lab,k:k,n:a.length,oe:occ};save(K('lo-rules'),rules);}
   saveArch();
   toast(pfName(field)+' = '+fmtF(field,v)+(lab?' · gilt jetzt für alle Abrechnungen':''));
   var todo=arch.filter(function(x){return x.pdf&&x.kind==='slip'&&x.id!==e.id;});
@@ -887,7 +997,7 @@ function newSheet(){
 
 function swRow(id,t,s){return '<div class="srow line"><div><b>'+t+'</b><br><small>'+s+'</small></div><input type="checkbox" class="sw" id="'+id+'"'+(set[id]?' checked':'')+' aria-label="'+esc(t)+'"></div>';}
 var appVer=null,upd=null,UPL=false,login={user:'',hasPass:false,auto:true};
-async function loadLogin(){if(!L)return;try{login=await L.getLogin();}catch(e){}}
+async function loadLogin(){if(!L)return;try{login=await L.getLogin({pid:pid});}catch(e){}}
 function loginSheet(){
   openSheet('<h3>Anmeldedaten</h3>'+
     '<div class="srow"><div class="fld"><label for="lu">Benutzername / Personalnummer</label><input type="text" id="lu" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(login.user)+'"></div>'+
@@ -988,10 +1098,11 @@ async function backupMake(){
   if(!L)return;toast('Erstelle die Sicherung …',8000);
   try{
     var JZ=await lib('jszip.min.js','JSZip'),zip=new JZ(),meta={app:'Fox Lohn',v:1,t:Date.now(),rules:rules,set:{},arch:[]};
-    ['url','adobe','autoOpen','copyDl','desktop','rem','remDay','remHour','wNum','autoUpd','delDl'].forEach(function(k){meta.set[k]=set[k];});
+    ['adobe','autoOpen','copyDl','desktop','rem','remDay','remHour','wNum','autoUpd','delDl'].forEach(function(k){meta.set[k]=set[k];});
     for(var i=0;i<arch.length;i++){var e=arch[i],m=JSON.parse(JSON.stringify(e));delete m.path;delete m.dlUri;delete m.dl;
       try{var r=await L.readFile({path:e.path});m.file='dateien/'+e.id+'_'+String(e.name||'datei').replace(/[\\/:*?"<>|]/g,'_');zip.file(m.file,r.data,{base64:true});}catch(x){}
       meta.arch.push(m);}
+    meta.pset=pset;meta.person=prof().name;meta.shifts=load(K('lo-shifts'),{});
     zip.file('fox-lohn.json',JSON.stringify(meta));
     var b64=await zip.generateAsync({type:'base64',compression:'DEFLATE'}),d=new Date();
     extOut=true;
@@ -1016,7 +1127,9 @@ async function backupLoad(){
       var e=Object.assign({},m,{id:uid(),path:st.path,hash:st.hash||m.hash,dl:'',dlUri:'',size:st.size});delete e.file;
       arch.push(e);n++;
     }
-    if(meta.rules&&!Object.keys(rules).length){rules=meta.rules;save('lo-rules',rules);}
+    if(meta.rules&&!Object.keys(rules).length){rules=meta.rules;save(K('lo-rules'),rules);}
+    if(meta.pset){pset=Object.assign({},meta.pset,pset.url&&pset.url!==DEF_URL?{url:pset.url}:{});savePset();}
+    if(meta.shifts){var sh=load(K('lo-shifts'),{});Object.keys(meta.shifts).forEach(function(d){if(!sh[d])sh[d]=meta.shifts[d];});save(K('lo-shifts'),sh);}
     if(meta.set)Object.keys(meta.set).forEach(function(k){if(meta.set[k]!==undefined)set[k]=meta.set[k];});
     saveSet();sortArch();saveArch();render();applyReminder(false);
     toast(n+' Datei'+(n===1?'':'en')+' eingespielt'+(skip?', '+skip+' waren schon da':'')+'. Anmeldedaten und PDF-Kennwort bitte neu eintragen.',7000);
@@ -1026,8 +1139,8 @@ async function backupLoad(){
 async function settingsSheet(){
   await loadVer();await loadLogin();
   openSheet('<h3>Einstellungen</h3>'+
-    '<div class="srow"><b>Adresse des Lohnportals</b><input type="url" id="purl" value="'+esc(set.url)+'" autocomplete="off" autocapitalize="off" spellcheck="false">'+
-    '<div class="row"><button class="btn sm pri" data-act="psave">Übernehmen</button>'+(set.url!==DEF_URL?'<button class="btn sm" data-act="pdef">Standard</button>':'')+'</div></div>'+
+    '<div class="srow"><b>Adresse des Lohnportals</b><input type="url" id="purl" value="'+esc(pset.url)+'" autocomplete="off" autocapitalize="off" spellcheck="false">'+
+    '<div class="row"><button class="btn sm pri" data-act="psave">Übernehmen</button>'+(pset.url!==DEF_URL?'<button class="btn sm" data-act="pdef">Standard</button>':'')+'</div></div>'+
     '<div class="srow"><b>Anmeldedaten fürs Portal</b><small>'+(login.hasPass?'Gespeichert'+(login.user?' für <b>'+esc(login.user)+'</b>':'')+'. Fox Lohn trägt sie im Portal ein'+(login.auto?' und meldet dich automatisch an.':'.'):'Noch nicht gespeichert. Dann trägt Fox Lohn sie im Portal ein und meldet dich automatisch an.')+'</small>'+
     '<button class="btn sm'+(login.hasPass?'':' pri')+'" data-act="loginform">'+(login.hasPass?'Ändern':'Eintragen')+'</button></div>'+
     '<div class="srow line"><div><b>PDF-Kennwort</b><br><small>'+(pdfPass?'Gespeichert – geschützte Abrechnungen gehen direkt auf':'Für kennwortgeschützte Abrechnungen')+'</small></div><button class="btn sm'+(pdfPass?'':' pri')+'" data-act="pdfpw">'+(pdfPass?'Ändern':'Eintragen')+'</button></div>'+
@@ -1049,6 +1162,7 @@ async function settingsSheet(){
     '<p class="lbl" style="margin:10px 2px 0">Widget</p>'+
     swRow('wNum','Betrag im Widget zeigen','Aus: Das Widget zeigt nur „•••• €“')+
     '<div class="srow"><small>So kommt es auf den Startbildschirm: lange auf eine freie Stelle drücken › <b>Widgets</b> › <b>Fox Lohn</b> auswählen und hinziehen.</small></div>'+
+    '<div class="srow line"><div><b>Inflation je Jahr</b><br><small>Für den Reallohn-Vergleich (amtliche Werte, anpassbar)</small></div><button class="btn sm" data-act="infset">Ansehen</button></div>'+
     '<p class="lbl" style="margin:10px 2px 0">Sicherung</p>'+
     '<div class="srow"><small>Alle Abrechnungen, Werte und Einstellungen in einer ZIP-Datei – z. B. für ein neues Handy. Passwörter und PDF-Kennwort sind nicht enthalten.</small>'+
     '<div class="row"><button class="btn sm pri" data-act="bkmake">'+ic('down')+'Sicherung erstellen</button><button class="btn sm" data-act="bkload">'+ic('up')+'Einspielen</button></div></div>'+
@@ -1092,7 +1206,7 @@ document.addEventListener('visibilitychange',function(){
 async function openPortal(){
   if(!L){toast('Das Lohnportal öffnet sich nur in der App.');return;}
   newSince=[];
-  try{await L.openPortal({url:set.url,desktop:!!set.desktop});}
+  try{await L.openPortal({url:pset.url,desktop:!!set.desktop});}
   catch(x){toast('Portal ließ sich nicht öffnen: '+errText(x).slice(0,120));return;}
   await queue;render();newSheet();
 }
@@ -1139,7 +1253,7 @@ document.addEventListener('click',async function(ev){
     case 'view':closeSheet(true);if(e)view(e.id);break;
     case 'vclose':closeViewer();break;
     case 'pick':if(e)pickSheet(e,b.dataset.f||'netto');break;
-    case 'pickreset':if(e){delete rules[b.dataset.f];save('lo-rules',rules);toast('Vergessen – Fox Lohn sucht wieder selbst.');for(var q=0;q<arch.length;q++)if(arch[q].pdf)await analyze(arch[q]);render();pickSheet(e,b.dataset.f);}break;
+    case 'pickreset':if(e){delete rules[b.dataset.f];save(K('lo-rules'),rules);toast('Vergessen – Fox Lohn sucht wieder selbst.');for(var q=0;q<arch.length;q++)if(arch[q].pdf)await analyze(arch[q]);render();pickSheet(e,b.dataset.f);}break;
     case 'pickv':if(e)pickValue(e,b.dataset.f,+b.dataset.li,+b.dataset.k);break;
     case 'edel':if(e)delSheet([e.id]);break;
     case 'delgo':{var ids=String(b.dataset.ids||'').split(',').filter(Boolean),wd=$('#delDl')?$('#delDl').checked:false;set.delDl=wd;save('lo-set',set);closeSheet();await new Promise(function(r){setTimeout(r,200);});await delIds(ids,wd);if(selMode){selMode=false;sel={};render();}break;}
@@ -1162,6 +1276,7 @@ document.addEventListener('click',async function(ev){
       var m=+$('#em').value||0,y=+$('#ey').value||0;
       e.m=m||undefined;e.y=y>=1990&&y<=2100?y:undefined;
       e.netto=parseEur($('#en').value);e.brutto=parseEur($('#eb').value);e.edited=true;
+      e.note=String($('#enote').value||'').trim().slice(0,500)||undefined;
       e.man=e.man||{};XF.forEach(function(f){var el=$('#x_'+f.k);if(!el)return;var nv=parseEur(el.value),ov=(e.x||{})[f.k];if(nv!==(ov==null?null:Math.round(ov*100)/100)){setV(e,f.k,nv);e.man[f.k]=true;}});
       sortArch();saveArch();closeSheet();render();
       if(vCur&&vCur.id===e.id){$('#vtitle').textContent=title(e);$('#vsub').textContent=(e.netto!=null?['Netto '+eur(e.netto),e.brutto!=null?'Brutto '+eur(e.brutto):'']:[e.name]).filter(Boolean).join(' · ');}
@@ -1170,28 +1285,54 @@ document.addEventListener('click',async function(ev){
     case 'erescan':if(e){b.disabled=true;b.innerHTML='<span class="spin"></span> Lese …';e.edited=false;e.man={};await analyze(e,true);editSheet(e);render();}break;
     case 'ysel':yearSel=+b.dataset.y;renderYear();$('#main').scrollTop=0;break;
     case 'csel':cmpSel=+b.dataset.y;renderYear();break;
-    case 'psave':{var u=String($('#purl').value||'').trim();if(!/^https:\/\/[^\s]+\.[^\s]+/.test(u)){toast('Die Adresse muss mit https:// beginnen.');break;}set.url=u;saveSet();toast('Portal-Adresse gespeichert.');settingsSheet();break;}
-    case 'pdef':set.url=DEF_URL;saveSet();settingsSheet();break;
-    case 'pbrowser':{var U=plug('Updater');if(U){try{await U.openUrl({url:set.url});}catch(x){toast('Kein Browser gefunden.');}}break;}
+    case 'psave':{var u=String($('#purl').value||'').trim();if(!/^https:\/\/[^\s]+\.[^\s]+/.test(u)){toast('Die Adresse muss mit https:// beginnen.');break;}pset.url=u;savePset();toast('Portal-Adresse gespeichert.');settingsSheet();break;}
+    case 'pdef':pset.url=DEF_URL;savePset();settingsSheet();break;
+    case 'pbrowser':{var U=plug('Updater');if(U){try{await U.openUrl({url:pset.url});}catch(x){toast('Kein Browser gefunden.');}}break;}
     case 'loginform':if(!L){toast('Geht nur in der App.');break;}await loadLogin();loginSheet();break;
     case 'loginsave':{
       var u=String($('#lu').value||'').trim(),pw=String($('#lp').value||'');
       if(!pw&&!login.hasPass){toast('Bitte das Passwort eintragen.');break;}
-      try{await L.saveLogin({user:u,pass:pw,auto:$('#lauto').checked});$('#lp').value='';await loadLogin();toast('Anmeldedaten gespeichert.');settingsSheet();}
+      try{await L.saveLogin({user:u,pass:pw,auto:$('#lauto').checked,pid:pid});$('#lp').value='';await loadLogin();toast('Anmeldedaten gespeichert.');settingsSheet();}
       catch(x){toast(errText(x).slice(0,140));}
       break;
     }
-    case 'logindel':if(confirm('Gespeicherte Anmeldedaten löschen?')){try{await L.clearLogin();await loadLogin();toast('Anmeldedaten gelöscht.');settingsSheet();}catch(x){}}break;
+    case 'logindel':if(confirm('Gespeicherte Anmeldedaten löschen?')){try{await L.clearLogin({pid:pid});await loadLogin();toast('Anmeldedaten gelöscht.');settingsSheet();}catch(x){}}break;
     case 'pdfpw':{
       openSheet('<h3>PDF-Kennwort</h3><div class="srow"><input type="password" id="ppw" autocomplete="off" placeholder="Kennwort der Abrechnungen"><small>Wird verschlüsselt nur auf diesem Handy gespeichert. Leer lassen und speichern löscht es.</small></div>'+
         '<button class="btn pri wide" data-act="pdfpwsave">'+ic('check')+'Speichern</button><button class="btn wide" data-act="close">Abbrechen</button>');break;
     }
-    case 'pdfpwsave':{if(!L)break;var np=String($('#ppw').value||'');try{await L.savePdfPass({pass:np});pdfPass=np;toast(np?'Kennwort gespeichert.':'Kennwort gelöscht.');settingsSheet();rescanLocked();}catch(x){toast(errText(x).slice(0,120));}break;}
+    case 'pdfpwsave':{if(!L)break;var np=String($('#ppw').value||'');try{await L.savePdfPass({pass:np,pid:pid});pdfPass=np;toast(np?'Kennwort gespeichert.':'Kennwort gelöscht.');settingsSheet();rescanLocked();}catch(x){toast(errText(x).slice(0,120));}break;}
     case 'stb':stbSheet(+b.dataset.y);break;
     case 'stbgo':buildStb(+b.dataset.y,b.dataset.share==='1');break;
     case 'bkmake':closeSheet();backupMake();break;
     case 'bkload':closeSheet();backupLoad();break;
     case 'remtest':if(L){try{await L.askNotify();await L.testReminder();toast('Test-Mitteilung geschickt.');}catch(x){}}break;
+    case 'persons':personsSheet();break;
+    case 'pswitch':switchPerson(b.dataset.p);break;
+    case 'padd':{var nn=String($('#pnew').value||'').trim();if(!nn){toast('Bitte einen Namen eintragen.');break;}var id='p'+Date.now().toString(36);profs.push({id:id,name:nn.slice(0,30)});save('lo-profs',profs);personsSheet();toast(nn+' angelegt – zum Wechseln „Wechseln“ tippen.');break;}
+    case 'pren':{var pr=profs.filter(function(x){return x.id===b.dataset.p;})[0];var nm2=prompt('Neuer Name',pr.name);if(nm2&&nm2.trim()){pr.name=nm2.trim().slice(0,30);save('lo-profs',profs);personHead();personsSheet();}break;}
+    case 'pdel':{var pr2=profs.filter(function(x){return x.id===b.dataset.p;})[0];
+      if(!confirm('„'+pr2.name+'“ und alle Abrechnungen dieser Person aus Fox Lohn löschen?'))break;
+      var a2=load('lo-arch@'+pr2.id,[]);for(var q2=0;q2<a2.length;q2++){try{await L.deleteFile({path:a2[q2].path});}catch(x){}}
+      ['lo-arch','lo-rules','lo-pset','lo-shifts'].forEach(function(k){try{localStorage.removeItem(k+'@'+pr2.id);}catch(x){}});
+      try{await L.clearLogin({pid:pr2.id});await L.savePdfPass({pass:'',pid:pr2.id});}catch(x){}
+      profs=profs.filter(function(x){return x.id!==pr2.id;});save('lo-profs',profs);personsSheet();toast('Gelöscht.');break;}
+    case 'lstbinfo':if(e)lstbSheet(e);break;
+    case 'calm':{calM+=+b.dataset.d;if(calM<1){calM=12;calY--;}if(calM>12){calM=1;calY++;}renderShift();break;}
+    case 'brush':brush=b.dataset.c;Array.prototype.forEach.call(document.querySelectorAll('.brush'),function(x){x.setAttribute('aria-pressed',String(x===b));});break;
+    case 'cday':{var kk=b.dataset.k;if(!brush||shifts[kk]===brush)delete shifts[kk];else shifts[kk]=brush;saveShifts();var st0=$('#main').scrollTop;renderShift();$('#main').scrollTop=st0;break;}
+    case 'shiftset':shiftSetSheet();break;
+    case 'shiftsave':{var nd=defs().map(function(d,i){if(d.abs)return d;return Object.assign({},d,{s:$('#ds'+i).value||d.s,e:$('#de'+i).value||d.e,p:+$('#dp'+i).value||0,zp:parseEur($('#dz'+i).value)||0});});
+      pset.defs=nd;pset.zu={nacht:parseEur($('#zn').value)||0,nVon:$('#znv').value||'22:00',nBis:$('#znb').value||'06:00',sonn:parseEur($('#zs').value)||0,feier:parseEur($('#zf').value)||0,next:$('#znext').checked,rate:parseEur($('#zr').value)||0,bl:$('#zbl').value||'BW'};
+      holC={};savePset();closeSheet();renderShift();toast('Gespeichert.');break;}
+    case 'tarifset':tarifSheet();break;
+    case 'ttyp':Array.prototype.forEach.call(document.querySelectorAll('[data-act=ttyp]'),function(x){x.setAttribute('aria-pressed',String(x===b));});break;
+    case 'taddrow':$('#trows').insertAdjacentHTML('beforeend',trowHtml({}));break;
+    case 'tsave':{var trs=[];Array.prototype.forEach.call(document.querySelectorAll('.trow'),function(r){var ab=r.querySelector('.tab').value,v=parseEur(r.querySelector('.tv').value);if(ab&&v)trs.push({ab:ab,v:v});});
+      var tb=$('[data-act=ttyp][aria-pressed="true"]');pset.tarif={gruppe:String($('#tg').value||'').trim(),typ:tb?tb.dataset.t:'std',rows:trs};savePset();closeSheet();render();toast('Tarif gespeichert.');break;}
+    case 'infset':infSheet();break;
+    case 'infsave':{var o={};for(var yy=2016;yy<=new Date().getFullYear();yy++){var el=$('#inf'+yy);if(!el)continue;var v=parseEur(el.value);if(v!=null&&v!==INF0[yy])o[yy]=v;}set.inf=o;saveSet();closeSheet();render();toast('Gespeichert.');break;}
+    case 'infreset':set.inf={};saveSet();closeSheet();render();break;
     case 'logout':if(L){try{await L.clearSession();toast('Im Portal abgemeldet.');}catch(x){toast('Abmelden fehlgeschlagen.');}}break;
     case 'wipe':{
       if(!confirm('Wirklich alle '+arch.length+' Dateien aus Fox Lohn löschen? Kopien in Downloads bleiben erhalten.'))break;
@@ -1249,8 +1390,169 @@ async function doUpdate(){
     else toast('Update fehlgeschlagen: '+m.slice(0,200),6000);}
 }
 
+/* ================= Schichtkalender, Zuschläge, Tarif ================= */
+var shifts=load(K('lo-shifts'),{});
+function saveShifts(){save(K('lo-shifts'),shifts);}
+var DEFS0=[{c:'F',n:'Früh',s:'06:00',e:'14:00',p:30,zp:0,col:'#2f9e8f'},{c:'S',n:'Spät',s:'14:00',e:'22:00',p:30,zp:0,col:'#e0a526'},{c:'N',n:'Nacht',s:'22:00',e:'06:00',p:30,zp:0,col:'#5b6ee1'},{c:'T',n:'Tag',s:'07:00',e:'15:30',p:30,zp:0,col:'#8a7fd6'},{c:'U',n:'Urlaub',abs:1,col:'#6bb26b'},{c:'K',n:'Krank',abs:1,col:'#d9534f'}];
+function defs(){return pset.defs||DEFS0;}
+function defOf(c){var d=defs();for(var i=0;i<d.length;i++)if(d[i].c===c)return d[i];return null;}
+function zu(){return Object.assign({rate:0,nacht:25,nVon:'22:00',nBis:'06:00',sonn:50,feier:100,next:false,bl:'BW'},pset.zu||{});}
+function tarif(){return Object.assign({gruppe:'',typ:'std',rows:[]},pset.tarif||{});}
+function ds(y,m,d){return y+'-'+pad2(m)+'-'+pad2(d);}
+function easter(y){var a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return new Date(y,mo-1,da);}
+var holC={};
+function holidays(y){
+  var bl=zu().bl,key=y+bl;if(holC[key])return holC[key];
+  var H={},E=easter(y);function add(dt,n){H[ds(dt.getFullYear(),dt.getMonth()+1,dt.getDate())]=n;}function off(n,nm){add(new Date(E.getFullYear(),E.getMonth(),E.getDate()+n),nm);}
+  function has(list){return list.indexOf(bl)>=0;}
+  add(new Date(y,0,1),'Neujahr');if(has(['BW','BY','ST']))add(new Date(y,0,6),'Hl. Drei Könige');if(has(['BE','MV']))add(new Date(y,2,8),'Frauentag');
+  off(-2,'Karfreitag');off(1,'Ostermontag');add(new Date(y,4,1),'Tag der Arbeit');off(39,'Christi Himmelfahrt');off(50,'Pfingstmontag');
+  if(has(['BW','BY','HE','NW','RP','SL']))off(60,'Fronleichnam');if(has(['SL']))add(new Date(y,7,15),'Mariä Himmelfahrt');if(has(['TH']))add(new Date(y,8,20),'Weltkindertag');
+  add(new Date(y,9,3),'Tag der Deutschen Einheit');if(has(['BB','MV','SN','ST','TH','HB','HH','NI','SH']))add(new Date(y,9,31),'Reformationstag');
+  if(has(['BW','BY','NW','RP','SL']))add(new Date(y,10,1),'Allerheiligen');
+  if(has(['SN'])){var bb=new Date(y,10,22);while(bb.getDay()!==3)bb.setDate(bb.getDate()-1);add(bb,'Buß- und Bettag');}
+  add(new Date(y,11,25),'1. Weihnachtstag');add(new Date(y,11,26),'2. Weihnachtstag');
+  holC[key]=H;return H;
+}
+function isHol(dt){return holidays(dt.getFullYear())[ds(dt.getFullYear(),dt.getMonth()+1,dt.getDate())];}
+function hm(t){var p=String(t||'0:0').split(':');return (+p[0]||0)*60+(+p[1]||0);}
+function ov(a1,a2,b1,b2){return Math.max(0,Math.min(a2,b2)-Math.max(a1,b1));}
+function shiftCalc(y,m,d,df){
+  var st=new Date(y,m-1,d,0,hm(df.s)).getTime(),en=new Date(y,m-1,d,0,hm(df.e)).getTime();if(en<=st)en=new Date(y,m-1,d+1,0,hm(df.e)).getTime();
+  var tot=(en-st)/6e4-(+df.p||0),z=zu(),nv=hm(z.nVon),nb=hm(z.nBis),n=0,so=0,fe=0;
+  for(var k=-1;k<=1;k++){var w1=new Date(y,m-1,d+k,0,nv).getTime(),w2=nb<=nv?new Date(y,m-1,d+k+1,0,nb).getTime():new Date(y,m-1,d+k,0,nb).getTime();n+=ov(st,en,w1,w2);}
+  for(var j=0;j<=1;j++){var day=new Date(y,m-1,d+j),b1=day.getTime(),b2=new Date(y,m-1,d+j+1).getTime(),mm=ov(st,en,b1,b2);if(!mm)continue;if(isHol(day))fe+=mm;else if(day.getDay()===0)so+=mm;}
+  return {h:Math.max(0,tot)/60,n:n/36e5,so:so/36e5,fe:fe/36e5,zp:+df.zp||0};
+}
+function monthCalc(y,m){
+  var r={h:0,n:0,so:0,fe:0,cnt:0,U:0,K:0,zh:0,zph:0},last=new Date(y,m,0).getDate();
+  for(var d=1;d<=last;d++){var c=shifts[ds(y,m,d)];if(!c)continue;var df=defOf(c);if(!df)continue;
+    if(df.abs){r[c]=(r[c]||0)+1;continue;}
+    var x=shiftCalc(y,m,d,df);r.h+=x.h;r.n+=x.n;r.so+=x.so;r.fe+=x.fe;r.cnt++;if(x.zp){r.zph+=x.h*x.zp;}}
+  return r;
+}
+function calAbs(y,c){var n=0;Object.keys(shifts).forEach(function(k){if(k.slice(0,4)===String(y)&&shifts[k]===c)n++;});return n;}
+function tarifRate(y,m){var t=tarif(),end=ds(y,m,new Date(y,m,0).getDate()),best=null;(t.rows||[]).forEach(function(r){if(r.ab&&r.ab<=end&&r.v>0&&(!best||r.ab>best.ab))best=r;});return best?best.v:null;}
+function hourRate(y,m){var t=tarif(),r=tarifRate(y,m);if(r&&t.typ==='std')return r;return zu().rate||null;}
+function slipFor(y,m){var s=slips();for(var i=0;i<s.length;i++)if(s[i].y===y&&s[i].m===m)return s[i];return null;}
+function chk(exp,act,isH){
+  if(exp==null||act==null)return '<span class="r" style="color:var(--muted)">'+(act==null?'nicht auf Abr.':'–')+'</span>';
+  var d=act-exp,tol=isH?0.6:Math.max(1,Math.abs(exp)*0.02);
+  return '<span class="r" style="font-weight:800;color:'+(Math.abs(d)<=tol?'var(--good)':'var(--bad)')+'">'+(Math.abs(d)<=tol?'✓':(d>0?'+':'−')+(isH?String(Math.round(Math.abs(d)*10)/10).replace('.',','):eur(Math.abs(d)).replace(/\s?€/,'')))+'</span>';
+}
+var calY=null,calM=null,brush='F';
+function renderShift(){
+  var now=new Date();if(!calY){calY=now.getFullYear();calM=now.getMonth()+1;}
+  var y=calY,m=calM,first=new Date(y,m-1,1),last=new Date(y,m,0).getDate(),lead=(first.getDay()+6)%7,H=holidays(y),df=defs();
+  var h='<div class="view"><div class="row" style="justify-content:space-between"><h2>Schichten</h2><button class="btn sm" data-act="shiftset">'+ic('gear')+'Einstellen</button></div>'+
+    '<div class="row" style="justify-content:space-between"><button class="ib" data-act="calm" data-d="-1" aria-label="Vormonat">'+ic('back')+'</button><b style="font:800 20px/1 var(--font-display)">'+MON[m-1]+' '+y+'</b><button class="ib" data-act="calm" data-d="1" aria-label="Nächster Monat" style="transform:scaleX(-1)">'+ic('back')+'</button></div>'+
+    '<div class="chips scroll" style="margin:0 -16px">'+df.map(function(d){return '<button class="chip brush" data-act="brush" data-c="'+d.c+'" aria-pressed="'+(brush===d.c)+'" style="background:'+d.col+';color:#fff">'+esc(d.n)+'</button>';}).join('')+
+      '<button class="chip brush" data-act="brush" data-c="" aria-pressed="'+(brush==='')+'">Löschen</button></div>'+
+    '<small class="hint">Schicht oben wählen, dann die Tage antippen.</small><div class="cal">'+['Mo','Di','Mi','Do','Fr','Sa','So'].map(function(w){return '<div class="wd">'+w+'</div>';}).join('');
+  for(var i=0;i<lead;i++)h+='<div class="ph"></div>';
+  for(var d=1;d<=last;d++){var k=ds(y,m,d),c=shifts[k],sd=c?defOf(c):null,dow=new Date(y,m-1,d).getDay(),hol=H[k];
+    h+='<button data-act="cday" data-k="'+k+'" class="'+(dow===0?'sun ':'')+(hol?'hol ':'')+(y===now.getFullYear()&&m===now.getMonth()+1&&d===now.getDate()?'today':'')+'"'+(sd?' style="background:'+sd.col+';color:#fff"':'')+' title="'+esc(hol||'')+'">'+
+      '<span>'+d+'</span>'+(sd?'<b>'+esc(sd.c)+'</b>':'')+(hol?'<small'+(sd?' style="color:#fff"':'')+'>Feiertag</small>':'')+'</button>';}
+  h+='</div>';
+  var r=monthCalc(y,m);
+  h+='<div class="box"><b>'+MON[m-1]+' laut Kalender</b><div class="kpis">'+
+    '<div class="kpi"><small>Arbeitsstunden</small><b>'+fmtF('std',r.h)+'</b><small style="text-transform:none;letter-spacing:0;font-weight:500">'+r.cnt+' Schichten</small></div>'+
+    '<div class="kpi"><small>Nachtstunden</small><b>'+fmtF('std',r.n)+'</b></div>'+
+    '<div class="kpi"><small>Sonntag / Feiertag</small><b>'+String(Math.round(r.so*10)/10).replace('.',',')+' / '+String(Math.round(r.fe*10)/10).replace('.',',')+' Std.</b></div>'+
+    '<div class="kpi"><small>Urlaub / Krank</small><b>'+(r.U||0)+' / '+(r.K||0)+' Tage</b></div></div></div>';
+  // Prüfung gegen Abrechnung
+  var rate=hourRate(y,m),z=zu(),sm=m,sy=y;if(z.next){sm=m+1;if(sm>12){sm=1;sy++;}}
+  var e=slipFor(sy,sm),x=e?(e.x||{}):{};
+  h+='<div class="box"><b>Abrechnung prüfen</b>';
+  if(!r.cnt)h+='<small class="hint">Trag zuerst deine Schichten für '+MON[m-1]+' ein.</small>';
+  else if(!rate)h+='<small class="hint">Für die Euro-Prüfung fehlt dein Stundenlohn. Trag ihn unter „Einstellen“ ein (Tarif oder Stundenlohn).</small><button class="btn sm pri" data-act="shiftset">Stundenlohn eintragen</button>';
+  if(r.cnt){
+    h+='<small class="hint">Vergleich mit der Abrechnung '+(e?MON[sm-1]+' '+sy:'('+MON[sm-1]+' '+sy+' fehlt noch)')+(z.next?' – Zuschläge kommen bei dir im Folgemonat':'')+'.'+(rate?' Stundenlohn: '+eur(rate):'')+'</small>';
+    if(e){
+      var nE=rate?r.n*rate*z.nacht/100:null,soE=rate?(r.so*rate*z.sonn/100+r.fe*rate*z.feier/100):null,scE=rate&&r.zph?r.zph*rate/100:null;
+      h+='<div class="cmp"><span class="h"></span><span class="h r">Soll</span><span class="h r">Abrechnung</span><span class="h r">✓</span>'+
+        '<span>Stunden</span><span class="r">'+fmtF('std',r.h)+'</span><span class="r">'+(x.std!=null?fmtF('std',x.std):'–')+'</span>'+chk(r.h,x.std,true)+
+        (r.n?'<span>Nachtzuschlag</span><span class="r">'+(nE!=null?eur(nE):'–')+'</span><span class="r">'+(x.nacht!=null?eur(x.nacht):'–')+'</span>'+chk(nE,x.nacht):'')+
+        (r.so||r.fe?'<span>Sonn-/Feiertag</span><span class="r">'+(soE!=null?eur(soE):'–')+'</span><span class="r">'+(x.sonn!=null?eur(x.sonn):'–')+'</span>'+chk(soE,x.sonn):'')+
+        (scE!=null?'<span>Schichtzulage</span><span class="r">'+eur(scE)+'</span><span class="r">'+(x.schicht!=null?eur(x.schicht):'–')+'</span>'+chk(scE,x.schicht):'')+'</div>'+
+        '<small class="hint">✓ = passt (± 2 %). Rot = Abweichung – frag im Lohnbüro nach. Zuschlags-Sätze und Zeiten stellst du unter „Einstellen“ ein; sie stehen in deinem Tarifvertrag.</small>';
+    }
+  }
+  h+='</div>';
+  var t=tarif();
+  h+='<div class="box"><b>Tarif</b>'+((t.rows||[]).length?'<small class="hint">'+esc(t.gruppe||'Tarifgruppe')+' · aktuell '+(tarifRate(y,m)!=null?eur(tarifRate(y,m))+(t.typ==='std'?' pro Stunde':' im Monat'):'–')+'. Den Monatsvergleich findest du in der Übersicht.</small>':'<small class="hint">Trag deine Tarifgruppe und den Lohn aus der Tariftabelle ein. Dann prüft Fox Lohn jeden Monat, ob der Grundlohn stimmt und ob Tariferhöhungen ankommen.</small>')+
+    '<button class="btn sm" data-act="tarifset">'+ic('edit')+'Tarif einstellen</button></div>';
+  $('#main').innerHTML=h+'</div>';
+}
+function tarifBox(bym){
+  var t=tarif();if(!(t.rows||[]).length)return '';
+  var rows='',bad=0,cnt=0;
+  for(var m=1;m<=12;m++){var e=bym[m];if(!e)continue;var x=e.x||{},rt=tarifRate(e.y,m);if(rt==null)continue;
+    var soll=t.typ==='std'?(x.std!=null?x.std*rt:null):rt,ist=x.grund;
+    if(soll==null&&ist==null)continue;cnt++;
+    var ok=soll!=null&&ist!=null&&Math.abs(ist-soll)<=Math.max(1,soll*0.01);if(soll!=null&&ist!=null&&!ok)bad++;
+    rows+='<span>'+MONK[m-1]+'</span><span class="r">'+(soll!=null?eur(soll):'–')+'</span><span class="r">'+(ist!=null?eur(ist):'–')+'</span>'+chk(soll,ist);}
+  if(!cnt)return '<div class="box"><b>Tarif-Check '+yearSel+'</b><small class="hint">Für den Vergleich fehlen Grundlohn oder Stunden auf den Abrechnungen. Tippe in einer Abrechnung auf Ändern › Werte in der PDF zeigen › „Grundlohn“ bzw. „Stunden“.</small></div>';
+  var ups=(t.rows||[]).filter(function(r){return r.ab&&+r.ab.slice(0,4)===yearSel;}).map(function(r){
+    var am=+r.ab.slice(5,7),e=null;for(var mm=am;mm<=12&&!e;mm++)e=bym[mm];
+    if(!e)return '<small class="hint">Tariferhöhung ab '+dateDE(new Date(r.ab))+': noch keine Abrechnung danach.</small>';
+    var x=e.x||{},imp=t.typ==='std'&&x.std&&x.grund?x.grund/x.std:(t.typ!=='std'?x.grund:null);
+    if(imp==null)return '';
+    var ok=Math.abs(imp-r.v)<=r.v*0.01;
+    return '<small style="font-weight:700;color:'+(ok?'var(--good)':'var(--bad)')+'">'+(ok?'✓ Tariferhöhung ab '+dateDE(new Date(r.ab))+' ist angekommen ('+eur(r.v)+').':'⚠ Tariferhöhung ab '+dateDE(new Date(r.ab))+' ('+eur(r.v)+') ist in '+MON[e.m-1]+' noch nicht angekommen – abgerechnet: '+eur(imp)+'.')+'</small>';}).join('');
+  return '<div class="box"><b>Tarif-Check '+yearSel+'</b><small class="hint">'+esc(t.gruppe||'Tarif')+' · Grundlohn Soll = '+(t.typ==='std'?'Stunden × Tarif-Stundenlohn':'Tarif-Monatslohn')+'</small>'+
+    '<div class="cmp"><span class="h"></span><span class="h r">Soll</span><span class="h r">Abrechnung</span><span class="h r">✓</span>'+rows+'</div>'+ups+
+    (bad?'<small style="color:var(--bad);font-weight:700">'+bad+' Monat'+(bad===1?'':'e')+' mit Abweichung – lohnt sich, im Lohnbüro nachzufragen.</small>':'')+'</div>';
+}
+function shiftSetSheet(){
+  var z=zu(),df=defs();
+  function inp(id,v,w,t){return '<input type="'+(t||'text')+'" id="'+id+'" value="'+esc(v)+'" style="width:'+(w||'100%')+';border:0;border-radius:10px;background:var(--surface2);padding:9px 8px;color:var(--fg)">';}
+  openSheet('<h3>Schichten einstellen</h3>'+
+    '<div class="srow"><b>Schichtarten</b><small>Zeiten, Pause (Min.) und Schichtzulage in % vom Stundenlohn (0 = keine)</small>'+
+      df.map(function(d,i){return d.abs?'':'<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr .8fr;gap:4px;align-items:center"><b style="color:'+d.col+'">'+esc(d.n)+'</b>'+inp('ds'+i,d.s,'100%','time')+inp('de'+i,d.e,'100%','time')+inp('dp'+i,d.p,'100%','number')+inp('dz'+i,d.zp,'100%','number')+'</div>';}).join('')+
+      '<small style="display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr .8fr;gap:4px"><span></span><span>Beginn</span><span>Ende</span><span>Pause</span><span>Zulage %</span></small></div>'+
+    '<div class="srow"><b>Zuschläge</b><div class="two">'+
+      '<div class="fld"><label>Nacht %</label>'+inp('zn',z.nacht,'100%','number')+'</div><div class="fld"><label>Nachtzeit</label><div class="row">'+inp('znv',z.nVon,'48%','time')+inp('znb',z.nBis,'48%','time')+'</div></div>'+
+      '<div class="fld"><label>Sonntag %</label>'+inp('zs',z.sonn,'100%','number')+'</div><div class="fld"><label>Feiertag %</label>'+inp('zf',z.feier,'100%','number')+'</div></div>'+
+      '<label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" id="znext"'+(z.next?' checked':'')+' style="width:20px;height:20px;accent-color:var(--accent)"> Zuschläge werden im Folgemonat abgerechnet</label></div>'+
+    '<div class="srow"><div class="two"><div class="fld"><label>Stundenlohn € (falls kein Tarif)</label>'+inp('zr',z.rate?String(z.rate).replace('.',','):'','100%')+'</div>'+
+      '<div class="fld"><label>Bundesland (Feiertage)</label><select id="zbl">'+['BW','BY','BE','BB','HB','HH','HE','MV','NI','NW','RP','SL','SN','ST','SH','TH'].map(function(b){return '<option'+(z.bl===b?' selected':'')+'>'+b+'</option>';}).join('')+'</select></div></div></div>'+
+    '<button class="btn pri wide" data-act="shiftsave">'+ic('check')+'Speichern</button><button class="btn wide" data-act="close">Abbrechen</button>');
+}
+function tarifSheet(){
+  var t=tarif(),rows=(t.rows||[]).slice().sort(function(a,b){return a.ab<b.ab?-1:1;});
+  openSheet('<h3>Tarif</h3><small class="hint">Die Werte stehen in der Entgelttabelle deines Tarifvertrags (oft im Intranet oder beim Betriebsrat).</small>'+
+    '<div class="srow"><div class="fld"><label for="tg">Tarifgruppe</label><input type="text" id="tg" value="'+esc(t.gruppe)+'" placeholder="z. B. Lohngruppe 6"></div>'+
+    '<div class="chips"><button class="chip" data-act="ttyp" data-t="std" aria-pressed="'+(t.typ==='std')+'">Stundenlohn</button><button class="chip" data-act="ttyp" data-t="monat" aria-pressed="'+(t.typ!=='std')+'">Monatslohn</button></div></div>'+
+    '<div class="srow"><b>Gültig ab → Betrag €</b><div id="trows">'+(rows.length?rows:[{ab:'',v:''}]).map(function(r){return trowHtml(r);}).join('')+'</div>'+
+    '<button class="btn sm" data-act="taddrow">'+ic('plus')+'Weitere Erhöhung</button></div>'+
+    '<button class="btn pri wide" data-act="tsave">'+ic('check')+'Speichern</button><button class="btn wide" data-act="close">Abbrechen</button>');
+}
+function trowHtml(r){return '<div class="row trow" style="gap:6px;margin-top:6px"><input type="date" class="tab" value="'+esc(r.ab||'')+'" style="flex:1.3;border:0;border-radius:10px;background:var(--surface2);padding:9px 8px;color:var(--fg)"><input type="text" inputmode="decimal" class="tv" value="'+(r.v?String(r.v).replace('.',','):'')+'" placeholder="0,00" style="flex:1;border:0;border-radius:10px;background:var(--surface2);padding:9px 8px;color:var(--fg)"></div>';}
+function infSheet(){
+  var ys=[];for(var y=2016;y<=new Date().getFullYear();y++)ys.push(y);
+  openSheet('<h3>Inflation je Jahr</h3><small class="hint">Verbraucherpreise Deutschland, Veränderung zum Vorjahr in % (Statistisches Bundesamt). Neue Jahreswerte kannst du hier selbst nachtragen.</small>'+
+    '<div class="srow"><div class="two">'+ys.map(function(y){return '<div class="fld"><label for="inf'+y+'">'+y+(INF_EST[y]&&(set.inf||{})[y]==null?' (geschätzt)':'')+'</label><input type="text" inputmode="decimal" id="inf'+y+'" value="'+String(infl(y)).replace('.',',')+'"></div>';}).join('')+'</div></div>'+
+    '<button class="btn pri wide" data-act="infsave">'+ic('check')+'Speichern</button><button class="btn wide" data-act="infreset">Amtliche Werte wiederherstellen</button><button class="btn wide" data-act="close">Abbrechen</button>');
+}
+/* ================= Personen ================= */
+function personHead(){var el=$('#psub');if(el&&profs.length>1)el.innerHTML='Person: <span>'+esc(prof().name)+'</span> ▾';}
+function personsSheet(){
+  openSheet('<h3>Personen</h3><small class="hint">Jede Person hat ein eigenes Archiv, eigene Portal-Adresse, Anmeldedaten und Schichten – z. B. für deine Partnerin oder deinen Partner.</small><div class="list">'+
+    profs.map(function(x){return '<div class="srow line"><div><b>'+esc(x.name)+'</b>'+(x.id===pid?' <span class="tag up">aktiv</span>':'')+'<br><small>'+(load(x.id==='p1'?'lo-arch':'lo-arch@'+x.id,[]).length)+' Dateien</small></div><div class="row">'+
+      (x.id===pid?'':'<button class="btn sm pri" data-act="pswitch" data-p="'+x.id+'">Wechseln</button>')+'<button class="btn sm" data-act="pren" data-p="'+x.id+'">'+ic('edit')+'</button>'+
+      (x.id!=='p1'?'<button class="btn sm" data-act="pdel" data-p="'+x.id+'" style="color:var(--bad)">'+ic('trash')+'</button>':'')+'</div></div>';}).join('')+'</div>'+
+    '<div class="srow"><div class="fld"><label for="pnew">Neue Person</label><input type="text" id="pnew" placeholder="Name, z. B. Sandra" autocomplete="off"></div><button class="btn sm pri" data-act="padd">'+ic('plus')+'Hinzufügen</button></div>'+
+    '<button class="btn wide" data-act="close">Schließen</button>');
+}
+async function switchPerson(id){
+  save('lo-pid',id);
+  try{if(L)await L.clearSession();}catch(x){}
+  location.reload();
+}
 /* ================= Start ================= */
-(function(){var t0=load('lo-tab','home');if(t0==='home'||t0==='arch'||t0==='year')tab=t0;go(tab);})();
+personHead();
+(function(){var t0=load('lo-tab','home');if(t0==='home'||t0==='arch'||t0==='year'||t0==='shift')tab=t0;go(tab);})();
 setTimeout(function(){$('#splash').classList.add('hide');},900);
 if(L){
   syncNative();

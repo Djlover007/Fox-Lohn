@@ -918,6 +918,10 @@ public class LohnPlugin extends Plugin {
         copyToDl = !Boolean.FALSE.equals(call.getBoolean("copyToDl", true));
         secureOn = Boolean.TRUE.equals(call.getBoolean("secure", false));
         autoOpen = !Boolean.FALSE.equals(call.getBoolean("autoOpen", true));
+        String pidc = call.getString("pid", null);
+        if (pidc != null && !pidc.isEmpty()) {
+            curPid = pidc;
+        }
         String pk = call.getString("pdfPkg", "com.adobe.reader");
         pdfPkg = pk == null ? "" : pk;
         JSArray k = call.getArray("known");
@@ -1197,6 +1201,12 @@ public class LohnPlugin extends Plugin {
     // ---------------- Anmeldedaten (verschluesselt im Android-Schluesselspeicher) ----------------
 
     private long lastSubmit = 0;
+    private String curPid = "p1";
+
+    // Schluessel je Person: Person 1 behaelt die alten Namen
+    private static String pk(String name, String pid) {
+        return pid == null || pid.isEmpty() || "p1".equals(pid) ? name : name + "_" + pid;
+    }
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences("foxlohn_login", Context.MODE_PRIVATE);
@@ -1246,13 +1256,14 @@ public class LohnPlugin extends Plugin {
         try {
             String user = call.getString("user", "");
             String pass = call.getString("pass", null);
+            String pid = call.getString("pid", curPid);
             boolean auto = !Boolean.FALSE.equals(call.getBoolean("auto", true));
             SharedPreferences.Editor e = prefs().edit();
-            e.putString("u", enc(user == null ? "" : user));
+            e.putString(pk("u", pid), enc(user == null ? "" : user));
             if (pass != null && !pass.isEmpty()) {
-                e.putString("p", enc(pass));
+                e.putString(pk("p", pid), enc(pass));
             }
-            e.putBoolean("auto", auto);
+            e.putBoolean(pk("auto", pid), auto);
             e.apply();
             lastSubmit = 0;
             call.resolve();
@@ -1264,10 +1275,11 @@ public class LohnPlugin extends Plugin {
     @PluginMethod
     public void getLogin(PluginCall call) {
         SharedPreferences sp = prefs();
+        String pid = call.getString("pid", curPid);
         JSObject o = new JSObject();
-        o.put("user", dec(sp.getString("u", null)));
-        o.put("hasPass", !dec(sp.getString("p", null)).isEmpty());
-        o.put("auto", sp.getBoolean("auto", true));
+        o.put("user", dec(sp.getString(pk("u", pid), null)));
+        o.put("hasPass", !dec(sp.getString(pk("p", pid), null)).isEmpty());
+        o.put("auto", sp.getBoolean(pk("auto", pid), true));
         call.resolve(o);
     }
 
@@ -1279,10 +1291,11 @@ public class LohnPlugin extends Plugin {
         }
         try {
             String pw = call.getString("pass", "");
+            String pid = call.getString("pid", curPid);
             if (pw == null || pw.isEmpty()) {
-                prefs().edit().remove("pp").apply();
+                prefs().edit().remove(pk("pp", pid)).apply();
             } else {
-                prefs().edit().putString("pp", enc(pw)).apply();
+                prefs().edit().putString(pk("pp", pid), enc(pw)).apply();
             }
             call.resolve();
         } catch (Exception e) {
@@ -1293,13 +1306,14 @@ public class LohnPlugin extends Plugin {
     @PluginMethod
     public void getPdfPass(PluginCall call) {
         JSObject o = new JSObject();
-        o.put("pass", dec(prefs().getString("pp", null)));
+        o.put("pass", dec(prefs().getString(pk("pp", call.getString("pid", curPid)), null)));
         call.resolve(o);
     }
 
     @PluginMethod
     public void clearLogin(PluginCall call) {
-        prefs().edit().remove("u").remove("p").remove("auto").apply();
+        String pid = call.getString("pid", curPid);
+        prefs().edit().remove(pk("u", pid)).remove(pk("p", pid)).remove(pk("auto", pid)).apply();
         call.resolve();
     }
 
@@ -1312,12 +1326,12 @@ public class LohnPlugin extends Plugin {
                 return;
             }
             SharedPreferences sp = prefs();
-            String user = dec(sp.getString("u", null));
-            String pass = dec(sp.getString("p", null));
+            String user = dec(sp.getString(pk("u", curPid), null));
+            String pass = dec(sp.getString(pk("p", curPid), null));
             if (pass.isEmpty()) {
                 return;
             }
-            boolean auto = sp.getBoolean("auto", true) && System.currentTimeMillis() - lastSubmit > 25000;
+            boolean auto = sp.getBoolean(pk("auto", curPid), true) && System.currentTimeMillis() - lastSubmit > 25000;
             String js = "(function(U,P,AUTO){if(window.__foxFill)return;window.__foxFill=1;var tries=0;"
                     + "function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}"
                     + "function setV(e,v){try{var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(e,v);}catch(x){e.value=v;}"
