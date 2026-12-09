@@ -26,6 +26,30 @@ async function openPortal(){
   catch(x){toast('Portal ließ sich nicht öffnen: '+errText(x).slice(0,120));return;}
   await queue;render();newSheet();
 }
+/* ---------- Zusammenspiel mit Fox PDF ---------- */
+function foxMissing(){
+  openSheet('<h3>Fox PDF ist nicht installiert</h3><div class="srow"><small>Mit Fox PDF kannst du Abrechnungen bearbeiten, unterschreiben, ausfüllen und drucken. Danach schickst du sie mit „Zurück an Fox Lohn“ wieder ins Archiv.</small></div>'+
+    '<button class="btn pri wide" data-act="foxdl">'+ic('down')+'Fox PDF herunterladen</button><button class="btn wide" data-act="close">Schließen</button>');
+}
+async function openInFox(e){
+  if(!e.pdf){toast('Das ist keine PDF.');return;}
+  extOut=true;
+  try{var r=await L.openWith({path:e.path,pkg:FOXPDF,fallback:false});if(r&&r.result==='missing')foxMissing();}
+  catch(x){foxMissing();}
+  finally{setTimeout(function(){extOut=false;},3000);}
+}
+// PDFs, die per "Teilen" ankommen (z. B. bearbeitet aus Fox PDF), ins Archiv
+function onShared(r){var fs=(r&&r.files)||[];if(!fs.length)return;
+  queue=queue.then(async function(){var added=[];for(var i=0;i<fs.length;i++){var e=await addFile(fs[i],'share');if(e)added.push(e.id);}
+    render();if(added.length){newSince=added;newSheet();toast(added.length===1?'Abrechnung ins Archiv übernommen.':added.length+' Dateien ins Archiv übernommen.');}
+    else toast('Die Datei ist schon im Archiv.');});}
+async function askFoxOnce(){
+  if(!L||set.askFox||set.pdfApp==='fox')return;
+  var ok=false;try{ok=(await L.hasApp({pkg:FOXPDF})).ok;}catch(x){}
+  if(!ok)return;
+  openSheet('<h3>Fox PDF gefunden</h3><div class="srow"><small>Sollen Abrechnungen künftig in Fox PDF aufgehen? Dort kannst du sie bearbeiten, unterschreiben und drucken – und mit „Zurück an Fox Lohn“ wieder ins Archiv schicken. Ändern kannst du das jederzeit in den Einstellungen.</small></div>'+
+    '<button class="btn pri wide" data-act="foxyes">Ja, Fox PDF nehmen</button><button class="btn wide" data-act="foxno">Nein, so lassen</button>');
+}
 async function importPdf(){
   if(!L){toast('Importieren geht nur in der App.');return;}
   extOut=true;
@@ -82,6 +106,12 @@ document.addEventListener('click',async function(ev){
     case 'zoom':{vZoom=Math.max(.6,Math.min(3,vZoom*(b.dataset.z==='1'?1.35:1/1.35)));drawPages();break;}
     case 'vedit':if(vCur)editSheet(vCur);break;
     case 'vshare':if(vCur&&L){extOut=true;try{await L.share({path:vCur.path,title:title(vCur)});}catch(x){toast('Teilen nicht möglich.');}setTimeout(function(){extOut=false;},3000);}break;
+    case 'vfox':if(vCur&&L)openInFox(vCur);break;
+    case 'pdfapp':{var nv=b.dataset.v;if(nv==='fox'&&L){var ok=false;try{ok=(await L.hasApp({pkg:FOXPDF})).ok;}catch(x){}if(!ok){foxMissing();break;}}
+      set.pdfApp=nv;set.adobe=nv==='adobe';saveSet();settingsSheet();toast('Abrechnungen öffnen jetzt in '+pdfAppName()+'.');break;}
+    case 'foxyes':closeSheet();set.pdfApp='fox';set.adobe=false;set.askFox=1;saveSet();toast('Abrechnungen öffnen jetzt in Fox PDF.');break;
+    case 'foxno':closeSheet();set.askFox=1;saveSet();break;
+    case 'foxdl':{closeSheet();var U=plug('Updater');try{if(U)await U.openUrl({url:FOXPDF_DL});else window.open(FOXPDF_DL);}catch(x){toast('Kein Browser gefunden.');}break;}
     case 'vopen':if(vCur&&L){extOut=true;try{await L.openWith({path:vCur.path});}catch(x){toast('Keine App zum Öffnen von PDFs gefunden.');}setTimeout(function(){extOut=false;},3000);}break;
     case 'vdl':if(vCur&&L){try{var r=await L.copyOut({path:vCur.path,name:(vCur.kind==='slip'&&vCur.m?'Abrechnung '+vCur.y+'-'+String(vCur.m).padStart(2,'0'):title(vCur))+'.pdf'});toast('Gespeichert unter '+r.dl);}catch(x){toast('Speichern fehlgeschlagen: '+errText(x).slice(0,100));}}break;
     case 'vdel':if(vCur)delSheet([vCur.id]);break;

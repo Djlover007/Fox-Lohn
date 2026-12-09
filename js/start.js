@@ -22,6 +22,8 @@ if(L){
   syncNative();
   loadPdfPass();
   try{L.addListener('saved',onSaved);}catch(x){}
+  try{L.addListener('shared',onShared);}catch(x){}
+  setTimeout(function(){if(!locked&&!$('#sheet').classList.contains('open'))askFoxOnce();},2600);
   if(set.lock)showLock();
   try{L.addListener('launch',function(r){if(r&&r.action==='portal')portalSoon();});}catch(x){}
   L.getLaunch().then(function(r){if(r&&r.action==='portal')portalSoon();}).catch(function(){});

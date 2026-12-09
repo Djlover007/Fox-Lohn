@@ -47,7 +47,22 @@ if (!xml.includes('<queries>')) {
     '        <intent><action android:name="android.intent.action.VIEW" /><data android:mimeType="application/pdf" /></intent>\n' +
     '        <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="application/pdf" /></intent>\n' +
     '        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>\n' +
+    '        <package android:name="de.foxpdf.app" />\n' +
+    '        <package android:name="com.adobe.reader" />\n' +
     '    </queries>\n</manifest>');
+}
+// PDFs per "Teilen" annehmen (z. B. bearbeitete Abrechnung aus Fox PDF)
+if (!xml.includes('android.intent.action.SEND_MULTIPLE')) {
+  const x2 = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[\s\S]*?)(<\/activity>)/,
+    '$1    <intent-filter>\n' +
+    '                <action android:name="android.intent.action.SEND" />\n' +
+    '                <action android:name="android.intent.action.SEND_MULTIPLE" />\n' +
+    '                <category android:name="android.intent.category.DEFAULT" />\n' +
+    '                <data android:mimeType="application/pdf" />\n' +
+    '            </intent-filter>\n        $2');
+  if (x2 === xml) fail('MainActivity im Manifest nicht gefunden');
+  xml = x2;
+  console.log('Teilen an Fox Lohn eingetragen');
 }
 xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity"[^>]*?)android:launchMode="[^"]*"/, '$1android:launchMode="singleTask"');
 if (!/android:launchMode="singleTask"/.test(xml)) xml = xml.replace(/(<activity[^>]*?android:name="\.MainActivity")/, '$1\n            android:launchMode="singleTask"');

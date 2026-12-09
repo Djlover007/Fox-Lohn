@@ -1425,9 +1425,86 @@ public class LohnPlugin extends Plugin {
         call.resolve(o);
     }
 
+    // ---------------- Geteilte PDFs annehmen (z. B. aus Fox PDF zurueck ins Archiv) ----------------
+    @Override
+    public void load() {
+        Activity a = getActivity();
+        if (a != null) {
+            takeShared(a.getIntent());
+        }
+    }
+
+    private void takeShared(Intent i) {
+        if (i == null) {
+            return;
+        }
+        String act = i.getAction();
+        final java.util.List<Uri> uris = new java.util.ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(act)) {
+                Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (u != null) {
+                    uris.add(u);
+                }
+            } else if (Intent.ACTION_SEND_MULTIPLE.equals(act)) {
+                java.util.ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (l != null) {
+                    uris.addAll(l);
+                }
+            }
+        } catch (Exception e) {
+            // ignorieren
+        }
+        if (uris.isEmpty()) {
+            return;
+        }
+        i.setAction(Intent.ACTION_MAIN); // nur einmal verarbeiten
+        new Thread(() -> {
+            JSArray arr = new JSArray();
+            ContentResolver cr = getContext().getContentResolver();
+            for (Uri u : uris) {
+                try {
+                    String nm = "Abrechnung.pdf";
+                    try (Cursor c = cr.query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                            nm = c.getString(0);
+                        }
+                    } catch (Exception e) {
+                        // Name bleibt Standard
+                    }
+                    byte[] b = readAll(cr.openInputStream(u));
+                    arr.put(store(b, nm, "application/pdf", "share"));
+                } catch (Exception e) {
+                    toastUi("Datei konnte nicht übernommen werden");
+                }
+            }
+            if (arr.length() > 0) {
+                JSObject o = new JSObject();
+                o.put("files", arr);
+                notifyListeners("shared", o, true);
+            }
+        }).start();
+    }
+
+    // Ist eine App installiert? (z. B. Fox PDF, Adobe Acrobat)
+    @PluginMethod
+    public void hasApp(PluginCall call) {
+        boolean ok = false;
+        try {
+            getContext().getPackageManager().getPackageInfo(call.getString("pkg", ""), 0);
+            ok = true;
+        } catch (Exception e) {
+            // nicht installiert
+        }
+        JSObject o = new JSObject();
+        o.put("ok", ok);
+        call.resolve(o);
+    }
+
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
+        takeShared(intent);
         if (intent != null) {
             String x = intent.getStringExtra("foxAction");
             if (x != null) {

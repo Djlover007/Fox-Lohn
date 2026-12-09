@@ -18,7 +18,7 @@ function dateDE(t){var d=new Date(t);return d.toLocaleDateString('de-DE',{day:'2
 function fetchT(u,o,ms){var c=new AbortController();var t=setTimeout(function(){c.abort();},ms||15000);o=o||{};o.signal=c.signal;return fetch(u,o).finally(function(){clearTimeout(t);});}
 var tT;function toast(m,ms){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(function(){t.classList.remove('on');},ms||3800);}
 
-var ADOBE='com.adobe.reader';
+var ADOBE='com.adobe.reader',FOXPDF='de.foxpdf.app',FOXPDF_DL='https://github.com/Djlover007/Fox-PDF/releases/latest';
 var set=Object.assign({rem:false,remDay:31,remHour:18,wNum:true,delDl:true,adobe:true,autoOpen:true,url:DEF_URL,lock:false,secure:false,copyDl:true,desktop:false,autoUpd:true},load('lo-set',{}));
 /* ---------- Personen (getrennte Archive) ---------- */
 var profs=load('lo-profs',null)||[{id:'p1',name:'Ich'}];
@@ -34,7 +34,11 @@ var tab='home', yearSel=null, newSince=[], selMode=false, sel={};
 var L=plug('Lohn');
 function saveSet(){save('lo-set',set);syncNative();}
 function saveArch(){save(K('lo-arch'),arch);syncNative();}
-function syncNative(){if(!L)return;try{L.config({pid:pid,copyToDl:!!set.copyDl,secure:!!set.secure,autoOpen:!!(set.adobe&&set.autoOpen),pdfPkg:set.adobe?ADOBE:'',known:arch.map(function(e){return e.hash;}).filter(Boolean)});}catch(e){}}
+// Welche App oeffnet Abrechnungen: 'fox' = Fox PDF, 'adobe' = Adobe Acrobat, 'intern' = Fox Lohn selbst
+if(set.pdfApp==null)set.pdfApp=set.adobe===false?'intern':'adobe';
+function pdfPkg(){return set.pdfApp==='fox'?FOXPDF:set.pdfApp==='adobe'?ADOBE:'';}
+function pdfAppName(){return set.pdfApp==='fox'?'Fox PDF':set.pdfApp==='adobe'?'Adobe Acrobat':'Fox Lohn';}
+function syncNative(){if(!L)return;try{L.config({pid:pid,copyToDl:!!set.copyDl,secure:!!set.secure,autoOpen:!!(pdfPkg()&&set.autoOpen),pdfPkg:pdfPkg(),known:arch.map(function(e){return e.hash;}).filter(Boolean)});}catch(e){}}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function byId(id){for(var i=0;i<arch.length;i++)if(arch[i].id===id)return arch[i];return null;}
 function title(e){

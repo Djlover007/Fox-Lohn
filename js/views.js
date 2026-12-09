@@ -271,7 +271,7 @@ async function view(id,noAdobe){
   $('#vtitle').textContent=title(e);
   $('#vsub').textContent=(e.kind==='slip'&&e.netto!=null?['Netto '+eur(e.netto),e.brutto!=null?'Brutto '+eur(e.brutto):'']:[e.name]).filter(Boolean).join(' · ');
   $('#viewer').classList.add('open');$('#viewer').setAttribute('aria-hidden','false');
-  if(e.pdf&&set.adobe&&L&&!noAdobe){extOut=true;L.openWith({path:e.path,pkg:ADOBE,fallback:false}).then(function(r){if(r&&r.result==='missing')toast('Adobe Acrobat ist nicht installiert – ich zeige die PDF hier an.',5000);}).catch(function(){});setTimeout(function(){extOut=false;},3000);}
+  if(e.pdf&&pdfPkg()&&L&&!noAdobe){extOut=true;var an=pdfAppName();L.openWith({path:e.path,pkg:pdfPkg(),fallback:false}).then(function(r){if(r&&r.result==='missing')toast(an+' ist nicht installiert – ich zeige die PDF hier an.',5000);}).catch(function(){});setTimeout(function(){extOut=false;},3000);}
   if(!e.pdf){$('#vpages').innerHTML='<div class="vmsg">Das ist keine PDF. Tippe auf „Öffnen mit“, um sie mit einer anderen App anzusehen.</div>';return;}
   $('#vpages').innerHTML='<div class="vmsg"><span class="spin"></span> Lade …</div>';
   try{if(vDoc){vDoc.destroy();vDoc=null;}vDoc=await openDoc(e);await drawPages();}
@@ -491,7 +491,7 @@ async function backupMake(){
   if(!L)return;toast('Erstelle die Sicherung …',8000);
   try{
     var JZ=await lib('jszip.min.js','JSZip'),zip=new JZ(),meta={app:'Fox Lohn',v:1,t:Date.now(),rules:rules,set:{},arch:[]};
-    ['adobe','autoOpen','copyDl','desktop','rem','remDay','remHour','wNum','autoUpd','delDl'].forEach(function(k){meta.set[k]=set[k];});
+    ['adobe','pdfApp','autoOpen','copyDl','desktop','rem','remDay','remHour','wNum','autoUpd','delDl'].forEach(function(k){meta.set[k]=set[k];});
     for(var i=0;i<arch.length;i++){var e=arch[i],m=JSON.parse(JSON.stringify(e));delete m.path;delete m.dlUri;delete m.dl;
       try{var r=await L.readFile({path:e.path});m.file='dateien/'+e.id+'_'+String(e.name||'datei').replace(/[\\/:*?"<>|]/g,'_');zip.file(m.file,r.data,{base64:true});}catch(x){}
       meta.arch.push(m);}
@@ -538,8 +538,9 @@ async function settingsSheet(){
     '<div class="srow"><b>Anmeldedaten fürs Portal</b><small>'+(login.hasPass?'Gespeichert'+(login.user?' für <b>'+esc(login.user)+'</b>':'')+'. Fox Lohn trägt sie im Portal ein'+(login.auto?' und meldet dich automatisch an.':'.'):'Noch nicht gespeichert. Dann trägt Fox Lohn sie im Portal ein und meldet dich automatisch an.')+'</small>'+
     '<button class="btn sm'+(login.hasPass?'':' pri')+'" data-act="loginform">'+(login.hasPass?'Ändern':'Eintragen')+'</button></div>'+
     '<div class="srow line"><div><b>PDF-Kennwort</b><br><small>'+(pdfPass?'Gespeichert – geschützte Abrechnungen gehen direkt auf':'Für kennwortgeschützte Abrechnungen')+'</small></div><button class="btn sm'+(pdfPass?'':' pri')+'" data-act="pdfpw">'+(pdfPass?'Ändern':'Eintragen')+'</button></div>'+
-    swRow('adobe','In Adobe Acrobat öffnen','Abrechnungen beim Antippen direkt im Adobe Acrobat Reader öffnen')+
-    swRow('autoOpen','Neue Abrechnung sofort öffnen','Nach dem Laden im Portal gleich in Adobe Acrobat anzeigen')+
+    '<div class="srow"><b>Abrechnungen öffnen in</b><small>Fox PDF: bearbeiten, unterschreiben, drucken – und mit „Zurück an Fox Lohn“ wieder ins Archiv.</small><div class="chips">'+
+      [['fox','Fox PDF'],['adobe','Adobe Acrobat'],['intern','Fox Lohn']].map(function(t){return '<button class="chip" data-act="pdfapp" data-v="'+t[0]+'" aria-pressed="'+(set.pdfApp===t[0])+'">'+t[1]+'</button>';}).join('')+'</div></div>'+
+    (pdfPkg()?swRow('autoOpen','Neue Abrechnung sofort öffnen','Nach dem Laden im Portal gleich in '+pdfAppName()+' anzeigen'):'')+
     swRow('copyDl','Kopie in Downloads','Jede neue Abrechnung zusätzlich unter Download › Fox Lohn ablegen')+
     swRow('desktop','Portal in PC-Ansicht','Hilft, wenn das Portal auf dem Handy nicht richtig angezeigt wird')+
     swRow('lock','App-Sperre','Beim Öffnen mit Fingerabdruck, Gesicht oder PIN entsperren')+
