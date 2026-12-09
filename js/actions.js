@@ -34,7 +34,7 @@ function foxMissing(why){
 async function openInFox(e){
   if(!e.pdf){toast('Das ist keine PDF.');return;}
   extOut=true;
-  try{var r=await L.openWith({path:e.path,pkg:FOXPDF,fallback:false});if(r&&r.result==='missing')foxMissing(r.err);}
+  try{var r=await L.openWith({path:e.path,pkg:FOXPDF,fallback:false,pw:pdfPass});if(r&&r.result==='missing')foxMissing(r.err);}
   catch(x){foxMissing(errText(x));}
   finally{setTimeout(function(){extOut=false;},3000);}
 }

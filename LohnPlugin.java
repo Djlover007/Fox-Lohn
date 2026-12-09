@@ -1078,6 +1078,10 @@ public class LohnPlugin extends Plugin {
     private String lastOpenErr = "";
 
     private String openPdf(File f, String pkg, boolean fallback) {
+        return openPdf(f, pkg, fallback, "");
+    }
+
+    private String openPdf(File f, String pkg, boolean fallback, String pw) {
         Context ctx = getContext();
         Uri uri = shareUri(f);
         lastOpenErr = "";
@@ -1088,6 +1092,10 @@ public class LohnPlugin extends Plugin {
                 if ("de.foxpdf.app".equals(pkg)) {
                     // eigene App: direkt und gezielt starten
                     i.setClassName(pkg, pkg + ".MainActivity");
+                    if (pw != null && !pw.isEmpty()) {
+                        // PDF-Kennwort mitgeben, damit Fox PDF nicht fragen muss
+                        i.putExtra("de.foxpdf.PASSWORD", pw);
+                    }
                 } else {
                     i.setPackage(pkg);
                 }
@@ -1124,7 +1132,7 @@ public class LohnPlugin extends Plugin {
             File f = inDir(call.getString("path", ""));
             String pkg = call.getString("pkg", "");
             boolean fb = !Boolean.FALSE.equals(call.getBoolean("fallback", true));
-            String r = openPdf(f, pkg, fb);
+            String r = openPdf(f, pkg, fb, call.getString("pw", ""));
             if ("none".equals(r)) {
                 call.reject("Keine App zum Öffnen von PDFs gefunden");
                 return;

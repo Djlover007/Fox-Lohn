@@ -275,7 +275,7 @@ async function view(id,noAdobe){
     // In der gewaehlten PDF-App oeffnen und hier klar sagen, was passiert ist
     extOut=true;var an=pdfAppName(),r=null,err='';
     $('#vpages').innerHTML='<div class="vmsg"><span class="spin"></span> Öffne in '+esc(an)+' …</div>';
-    try{r=await L.openWith({path:e.path,pkg:pdfPkg(),fallback:false});}catch(x){err=errText(x);}
+    try{r=await L.openWith({path:e.path,pkg:pdfPkg(),fallback:false,pw:pdfPkg()===FOXPDF?pdfPass:''});}catch(x){err=errText(x);}
     setTimeout(function(){extOut=false;},3000);
     if(vCur!==e)return;
     var ok=r&&r.result==='app';
