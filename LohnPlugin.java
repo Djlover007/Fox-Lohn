@@ -1152,7 +1152,7 @@ public class LohnPlugin extends Plugin {
     public void openCompare(PluginCall call) {
         try {
             org.json.JSONArray l = call.getArray("paths", new com.getcapacitor.JSArray());
-            ArrayList<Uri> uris = new ArrayList<>();
+            java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
             for (int k = 0; k < l.length(); k++) {
                 uris.add(shareUri(inDir(l.getString(k))));
             }
