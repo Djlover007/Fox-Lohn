@@ -27,15 +27,15 @@ async function openPortal(){
   await queue;render();newSheet();
 }
 /* ---------- Zusammenspiel mit Fox PDF ---------- */
-function foxMissing(){
-  openSheet('<h3>Fox PDF ist nicht installiert</h3><div class="srow"><small>Mit Fox PDF kannst du Abrechnungen bearbeiten, unterschreiben, ausfüllen und drucken. Danach schickst du sie mit „Zurück an Fox Lohn“ wieder ins Archiv.</small></div>'+
+function foxMissing(why){
+  openSheet('<h3>Fox PDF ließ sich nicht öffnen</h3>'+(why?'<div class="srow"><small>Grund: '+esc(why)+'</small></div>':'')+'<div class="srow"><small>Falls Fox PDF noch fehlt: Mit Fox PDF kannst du Abrechnungen bearbeiten, unterschreiben, ausfüllen und drucken. Danach schickst du sie mit „Zurück an Fox Lohn“ wieder ins Archiv.</small></div>'+
     '<button class="btn pri wide" data-act="foxdl">'+ic('down')+'Fox PDF herunterladen</button><button class="btn wide" data-act="close">Schließen</button>');
 }
 async function openInFox(e){
   if(!e.pdf){toast('Das ist keine PDF.');return;}
   extOut=true;
-  try{var r=await L.openWith({path:e.path,pkg:FOXPDF,fallback:false});if(r&&r.result==='missing')foxMissing();}
-  catch(x){foxMissing();}
+  try{var r=await L.openWith({path:e.path,pkg:FOXPDF,fallback:false});if(r&&r.result==='missing')foxMissing(r.err);}
+  catch(x){foxMissing(errText(x));}
   finally{setTimeout(function(){extOut=false;},3000);}
 }
 // PDFs, die per "Teilen" ankommen (z. B. bearbeitet aus Fox PDF), ins Archiv
@@ -107,6 +107,8 @@ document.addEventListener('click',async function(ev){
     case 'vedit':if(vCur)editSheet(vCur);break;
     case 'vshare':if(vCur&&L){extOut=true;try{await L.share({path:vCur.path,title:title(vCur)});}catch(x){toast('Teilen nicht möglich.');}setTimeout(function(){extOut=false;},3000);}break;
     case 'vfox':if(vCur&&L)openInFox(vCur);break;
+    case 'vhere':if(vCur)view(vCur.id,true);break;
+    case 'vagain':if(vCur)view(vCur.id);break;
     case 'pdfapp':{var nv=b.dataset.v;if(nv==='fox'&&L){var ok=false;try{ok=(await L.hasApp({pkg:FOXPDF})).ok;}catch(x){}if(!ok){foxMissing();break;}}
       set.pdfApp=nv;set.adobe=nv==='adobe';saveSet();settingsSheet();toast('Abrechnungen öffnen jetzt in '+pdfAppName()+'.');break;}
     case 'foxyes':closeSheet();set.pdfApp='fox';set.adobe=false;set.askFox=1;saveSet();toast('Abrechnungen öffnen jetzt in Fox PDF.');break;

@@ -1075,18 +1075,31 @@ public class LohnPlugin extends Plugin {
     }
 
     // PDF oeffnen: zuerst in der gewuenschten App (Adobe Acrobat), sonst Auswahl
+    private String lastOpenErr = "";
+
     private String openPdf(File f, String pkg, boolean fallback) {
         Context ctx = getContext();
         Uri uri = shareUri(f);
+        lastOpenErr = "";
         if (pkg != null && !pkg.isEmpty()) {
             try {
                 Intent i = new Intent(Intent.ACTION_VIEW);
                 i.setDataAndType(uri, "application/pdf");
-                i.setPackage(pkg);
+                if ("de.foxpdf.app".equals(pkg)) {
+                    // eigene App: direkt und gezielt starten
+                    i.setClassName(pkg, pkg + ".MainActivity");
+                } else {
+                    i.setPackage(pkg);
+                }
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(i);
+                if (getActivity() != null) {
+                    getActivity().startActivity(i);
+                } else {
+                    ctx.startActivity(i);
+                }
                 return "app";
             } catch (Exception e) {
+                lastOpenErr = e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
                 if (!fallback) {
                     return "missing";
                 }
@@ -1118,6 +1131,7 @@ public class LohnPlugin extends Plugin {
             }
             JSObject o = new JSObject();
             o.put("result", r);
+            o.put("err", lastOpenErr);
             call.resolve(o);
         } catch (Exception e) {
             call.reject(String.valueOf(e.getMessage()));

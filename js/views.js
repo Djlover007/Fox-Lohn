@@ -271,7 +271,20 @@ async function view(id,noAdobe){
   $('#vtitle').textContent=title(e);
   $('#vsub').textContent=(e.kind==='slip'&&e.netto!=null?['Netto '+eur(e.netto),e.brutto!=null?'Brutto '+eur(e.brutto):'']:[e.name]).filter(Boolean).join(' · ');
   $('#viewer').classList.add('open');$('#viewer').setAttribute('aria-hidden','false');
-  if(e.pdf&&pdfPkg()&&L&&!noAdobe){extOut=true;var an=pdfAppName();L.openWith({path:e.path,pkg:pdfPkg(),fallback:false}).then(function(r){if(r&&r.result==='missing')toast(an+' ist nicht installiert – ich zeige die PDF hier an.',5000);}).catch(function(){});setTimeout(function(){extOut=false;},3000);}
+  if(e.pdf&&pdfPkg()&&L&&!noAdobe){
+    // In der gewaehlten PDF-App oeffnen und hier klar sagen, was passiert ist
+    extOut=true;var an=pdfAppName(),r=null,err='';
+    $('#vpages').innerHTML='<div class="vmsg"><span class="spin"></span> Öffne in '+esc(an)+' …</div>';
+    try{r=await L.openWith({path:e.path,pkg:pdfPkg(),fallback:false});}catch(x){err=errText(x);}
+    setTimeout(function(){extOut=false;},3000);
+    if(vCur!==e)return;
+    var ok=r&&r.result==='app';
+    $('#vpages').innerHTML='<div class="box" style="max-width:420px;width:100%;margin-top:30px"><b>'+(ok?'In '+esc(an)+' geöffnet':esc(an)+' ließ sich nicht öffnen')+'</b>'+
+      '<small class="hint">'+(ok?'Wenn du fertig bist, kommst du mit „Zurück“ hierher.':'Grund: '+esc((r&&r.err)||err||'App nicht gefunden'))+'</small>'+
+      '<button class="btn pri wide" data-act="vhere">'+ic('doc')+'Hier anzeigen</button>'+
+      (ok?'<button class="btn wide" data-act="vagain">'+ic('ext')+'Nochmal in '+esc(an)+' öffnen</button>':(set.pdfApp==='fox'?'<button class="btn wide" data-act="foxdl">'+ic('down')+'Fox PDF herunterladen</button>':''))+'</div>';
+    return;
+  }
   if(!e.pdf){$('#vpages').innerHTML='<div class="vmsg">Das ist keine PDF. Tippe auf „Öffnen mit“, um sie mit einer anderen App anzusehen.</div>';return;}
   $('#vpages').innerHTML='<div class="vmsg"><span class="spin"></span> Lade …</div>';
   try{if(vDoc){vDoc.destroy();vDoc=null;}vDoc=await openDoc(e);await drawPages();}
