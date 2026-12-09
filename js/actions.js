@@ -38,6 +38,26 @@ async function openInFox(e){
   catch(x){foxMissing(errText(x));}
   finally{setTimeout(function(){extOut=false;},3000);}
 }
+// Zwei Abrechnungen in Fox PDF vergleichen (Unterschiede werden markiert)
+function cmpSheet(e){
+  if(!e.pdf){toast('Das ist keine PDF.');return;}
+  var others=arch.filter(function(x){return x!==e&&x.pdf&&x.kind===e.kind;}).sort(function(a,b){var ka=(a.y||0)*100+(a.m||0),kb=(b.y||0)*100+(b.m||0),ke=(e.y||0)*100+(e.m||0);
+    var da=ka<=ke?ke-ka:1e6+ka,db=kb<=ke?ke-kb:1e6+kb;return da-db;});
+  if(!others.length){toast('Zum Vergleichen fehlt eine zweite Abrechnung im Archiv.');return;}
+  openSheet('<h3>Vergleichen mit …</h3><p class="hint">Fox PDF zeigt dir alle Unterschiede zu „'+esc(title(e))+'“ – geänderte Beträge, neue und weggefallene Zeilen.</p><div class="list">'+
+    others.slice(0,24).map(function(o,i){var older=(o.y||0)*100+(o.m||0)<=(e.y||0)*100+(e.m||0);
+      return '<button class="srow act" data-act="cmpgo" data-a="'+(older?o.id:e.id)+'" data-b="'+(older?e.id:o.id)+'"><span class="tx"><b>'+esc(title(o))+(i===0?' <small style="color:var(--accent)">· Vorschlag</small>':'')+'</b>'+
+        (o.netto!=null?'<small>Netto '+eur(o.netto)+'</small>':'')+'</span></button>';}).join('')+'</div>');
+}
+async function compareInFox(a,b){
+  if(!L){toast('Geht nur in der App.');return;}
+  var ok=false;try{ok=(await L.hasApp({pkg:FOXPDF})).ok;}catch(x){}
+  if(!ok){foxMissing();return;}
+  extOut=true;
+  try{var r=await L.openCompare({paths:[a.path,b.path],pw:pdfPass});if(r&&r.result==='missing')foxMissing(r.err);}
+  catch(x){toast('Vergleich ging nicht: '+errText(x));}
+  finally{setTimeout(function(){extOut=false;},3000);}
+}
 // PDFs, die per "Teilen" ankommen (z. B. bearbeitet aus Fox PDF), ins Archiv
 function onShared(r){var fs=(r&&r.files)||[];if(!fs.length)return;
   queue=queue.then(async function(){var added=[];for(var i=0;i<fs.length;i++){var e=await addFile(fs[i],'share');if(e)added.push(e.id);}
@@ -107,6 +127,8 @@ document.addEventListener('click',async function(ev){
     case 'vedit':if(vCur)editSheet(vCur);break;
     case 'vshare':if(vCur&&L){extOut=true;try{await L.share({path:vCur.path,title:title(vCur)});}catch(x){toast('Teilen nicht möglich.');}setTimeout(function(){extOut=false;},3000);}break;
     case 'vfox':if(vCur&&L)openInFox(vCur);break;
+    case 'vcmp':if(vCur)cmpSheet(vCur);break;
+    case 'cmpgo':{var c1=byId(b.dataset.a),c2=byId(b.dataset.b);closeSheet();if(c1&&c2)compareInFox(c1,c2);}break;
     case 'vhere':if(vCur)view(vCur.id,true);break;
     case 'vagain':if(vCur)view(vCur.id);break;
     case 'pdfapp':{var nv=b.dataset.v;if(nv==='fox'&&L){var ok=false;try{ok=(await L.hasApp({pkg:FOXPDF})).ok;}catch(x){}if(!ok){foxMissing();break;}}

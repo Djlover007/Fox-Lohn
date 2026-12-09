@@ -1096,6 +1096,7 @@ public class LohnPlugin extends Plugin {
                         // PDF-Kennwort mitgeben, damit Fox PDF nicht fragen muss
                         i.putExtra("de.foxpdf.PASSWORD", pw);
                     }
+                    i.putExtra("de.foxpdf.FROM", "de.foxlohn.app");
                 } else {
                     i.setPackage(pkg);
                 }
@@ -1140,6 +1141,52 @@ public class LohnPlugin extends Plugin {
             JSObject o = new JSObject();
             o.put("result", r);
             o.put("err", lastOpenErr);
+            call.resolve(o);
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    // Zwei Abrechnungen an Fox PDF zum Vergleichen geben
+    @PluginMethod
+    public void openCompare(PluginCall call) {
+        try {
+            org.json.JSONArray l = call.getArray("paths", new com.getcapacitor.JSArray());
+            ArrayList<Uri> uris = new ArrayList<>();
+            for (int k = 0; k < l.length(); k++) {
+                uris.add(shareUri(inDir(l.getString(k))));
+            }
+            if (uris.size() < 2) {
+                call.reject("Zwei Dateien nötig");
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE);
+            i.setType("application/pdf");
+            i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            android.content.ClipData cd = android.content.ClipData.newRawUri("", uris.get(0));
+            for (int k = 1; k < uris.size(); k++) {
+                cd.addItem(new android.content.ClipData.Item(uris.get(k)));
+            }
+            i.setClipData(cd);
+            i.setClassName("de.foxpdf.app", "de.foxpdf.app.MainActivity");
+            i.putExtra("de.foxpdf.MODE", "compare");
+            i.putExtra("de.foxpdf.FROM", "de.foxlohn.app");
+            String pw = call.getString("pw", "");
+            if (pw != null && !pw.isEmpty()) {
+                i.putExtra("de.foxpdf.PASSWORD", pw);
+            }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                getActivity().startActivity(i);
+            } catch (android.content.ActivityNotFoundException e) {
+                JSObject o = new JSObject();
+                o.put("result", "missing");
+                o.put("err", "Fox PDF nicht gefunden oder zu alt");
+                call.resolve(o);
+                return;
+            }
+            JSObject o = new JSObject();
+            o.put("result", "app");
             call.resolve(o);
         } catch (Exception e) {
             call.reject(String.valueOf(e.getMessage()));
