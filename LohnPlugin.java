@@ -1156,8 +1156,40 @@ public class LohnPlugin extends Plugin {
             for (int k = 0; k < l.length(); k++) {
                 uris.add(shareUri(inDir(l.getString(k))));
             }
-            if (uris.size() < 2) {
-                call.reject("Zwei Dateien nötig");
+            // Dateien mit lesbarem Namen: [{path oder data, name}]
+            org.json.JSONArray items = call.getArray("items", new com.getcapacitor.JSArray());
+            if (items.length() > 0) {
+                File d = new File(getContext().getCacheDir(), "foxpdf");
+                File[] old = d.listFiles();
+                if (old != null) {
+                    for (File o : old) {
+                        o.delete();
+                    }
+                }
+                d.mkdirs();
+                for (int k = 0; k < items.length(); k++) {
+                    org.json.JSONObject it = items.getJSONObject(k);
+                    String nm = it.optString("name", "Datei" + k + ".pdf").replaceAll("[\\/:*?\"<>|]+", "_");
+                    File out = new File(d, nm);
+                    if (it.has("path")) {
+                        try (java.io.InputStream in = new java.io.FileInputStream(inDir(it.getString("path"))); java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                            byte[] buf = new byte[65536];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                os.write(buf, 0, n);
+                            }
+                        }
+                    } else {
+                        try (java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                            os.write(android.util.Base64.decode(it.getString("data"), android.util.Base64.DEFAULT));
+                        }
+                    }
+                    uris.add(shareUri(out));
+                }
+            }
+            String mode = call.getString("mode", "compare");
+            if (uris.size() < ("compare".equals(mode) ? 2 : 1)) {
+                call.reject("compare".equals(mode) ? "Zwei Dateien nötig" : "Keine Dateien");
                 return;
             }
             Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE);
@@ -1169,7 +1201,11 @@ public class LohnPlugin extends Plugin {
             }
             i.setClipData(cd);
             i.setClassName("de.foxpdf.app", "de.foxpdf.app.MainActivity");
-            i.putExtra("de.foxpdf.MODE", "compare");
+            i.putExtra("de.foxpdf.MODE", mode);
+            String year = call.getString("year", "");
+            if (year != null && !year.isEmpty()) {
+                i.putExtra("de.foxpdf.YEAR", year);
+            }
             i.putExtra("de.foxpdf.FROM", "de.foxlohn.app");
             String pw = call.getString("pw", "");
             if (pw != null && !pw.isEmpty()) {

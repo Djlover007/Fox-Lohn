@@ -174,6 +174,7 @@ document.addEventListener('click',async function(ev){
     case 'pdfpwsave':{if(!L)break;var np=String($('#ppw').value||'');try{await L.savePdfPass({pass:np,pid:pid});pdfPass=np;toast(np?'Kennwort gespeichert.':'Kennwort gelöscht.');settingsSheet();rescanLocked();}catch(x){toast(errText(x).slice(0,120));}break;}
     case 'stb':stbSheet(+b.dataset.y);break;
     case 'stbgo':buildStb(+b.dataset.y,b.dataset.share==='1');break;
+    case 'stbfox':stbFox(+b.dataset.y);break;
     case 'bkmake':closeSheet();backupMake();break;
     case 'bkload':closeSheet();backupLoad();break;
     case 'remtest':if(L){try{await L.askNotify();await L.testReminder();toast('Test-Mitteilung geschickt.');}catch(x){}}break;

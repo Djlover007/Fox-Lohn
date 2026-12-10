@@ -450,7 +450,26 @@ function stbSheet(y){
     (pdfPass?'<small>Die Abrechnungen bleiben kennwortgeschützt – sag deinem Steuerberater das PDF-Kennwort.</small>':'')+'</div>'+
     '<button class="btn pri wide" data-act="stbgo" data-y="'+y+'" data-share="1">'+ic('share')+'Erstellen und senden</button>'+
     '<button class="btn wide" data-act="stbgo" data-y="'+y+'" data-share="0">'+ic('down')+'Nur in Downloads speichern</button>'+
+    '<button class="btn wide" data-act="stbfox" data-y="'+y+'">'+ic('foxpdf')+'An Fox PDF – Steuer-Paket mit Belegen</button>'+
     '<button class="btn wide" data-act="close">Abbrechen</button>');
+}
+// Lohnsteuerbescheinigung, Übersicht und Abrechnungen an Fox PDF – dort kommen die Belege dazu
+async function stbFox(y){
+  if(!L){toast('Geht nur in der App.');return;}
+  var ok=false;try{ok=(await L.hasApp({pkg:FOXPDF})).ok;}catch(x){}
+  if(!ok){closeSheet();foxMissing();return;}
+  closeSheet();toast('Unterlagen werden an Fox PDF gegeben …',5000);
+  try{
+    var rows=slips().filter(function(e){return e.y===y;}).sort(function(a,b){return a.m-b.m;}),ls=arch.filter(function(e){return e.kind==='lstb'&&e.y===y;}),items=[];
+    ls.forEach(function(e,j){items.push({path:e.path,name:'Lohnsteuerbescheinigung '+y+(j?' ('+(j+1)+')':'')+'.pdf'});});
+    if(rows.length)items.push({data:await summaryPdf(y,rows),name:'Übersicht '+y+' (Fox Lohn).pdf'});
+    rows.forEach(function(e){items.push({path:e.path,name:y+'-'+pad2(e.m)+' '+MON[e.m-1]+' Abrechnung.pdf'});});
+    if(!items.length){toast('Für '+y+' ist nichts im Archiv.');return;}
+    extOut=true;
+    var r=await L.openCompare({items:items,mode:'steuer',year:String(y),pw:pdfPass});
+    if(r&&r.result==='missing')foxMissing(r.err);
+  }catch(x){toast('Das ging nicht: '+errText(x).slice(0,140),6000);}
+  finally{setTimeout(function(){extOut=false;},3000);}
 }
 function tableCols(rows){var cols=[{k:'brutto',t:'Brutto'},{k:'netto',t:'Netto'}];XF.forEach(function(f){if(!f.type&&rows.some(function(e){return getV(e,f.k)!=null;}))cols.push({k:f.k,t:f.t});});return cols;}
 async function summaryPdf(y,rows){
