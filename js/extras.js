@@ -191,7 +191,7 @@ function verifyReport(r){
 }
 async function backupCheck(){
   if(!L)return;extOut=true;
-  try{var p=await L.pickFile({mime:'application/zip'});if(!p||!p.data)return;toast('Prüfe die Sicherung …',6000);verifyReport(await verifyZip(p.data));}
+  try{var p=await L.pickFile({mime:'*/*'});if(!p||!p.data)return;p.data=await bkOpen(p.data);toast('Prüfe die Sicherung …',6000);verifyReport(await verifyZip(p.data));}
   catch(x){toast('Prüfen fehlgeschlagen: '+errText(x).slice(0,140),6000);}
   finally{setTimeout(function(){extOut=false;},2000);}
 }

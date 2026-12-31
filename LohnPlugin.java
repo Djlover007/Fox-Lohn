@@ -1707,6 +1707,38 @@ public class LohnPlugin extends Plugin {
         }).start();
     }
 
+    /** Alte Sicherungen ohne Passwort im Download-Ordner zählen oder (del) löschen. Sieht nur eigene Dateien. */
+    @PluginMethod
+    public void oldBackups(final PluginCall call) {
+        final boolean del = Boolean.TRUE.equals(call.getBoolean("del", false));
+        final java.util.regex.Pattern re = java.util.regex.Pattern.compile("Fox Lohn Sicherung \\d{4}-\\d\\d-\\d\\d( \\(\\d+\\))?\\.zip");
+        new Thread(() -> {
+            try {
+                int n = 0;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentResolver cr = getContext().getContentResolver();
+                    Uri base = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    try (Cursor c = cr.query(base, new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
+                            MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?", new String[]{Environment.DIRECTORY_DOWNLOADS + "/Fox Lohn/%"}, null)) {
+                        while (c != null && c.moveToNext()) {
+                            String nm = c.getString(1);
+                            if (nm == null || !re.matcher(nm).matches()) continue;
+                            if (!del || cr.delete(android.content.ContentUris.withAppendedId(base, c.getLong(0)), null, null) > 0) n++;
+                        }
+                    }
+                } else {
+                    File[] l = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Fox Lohn").listFiles();
+                    if (l != null) for (File f : l) if (re.matcher(f.getName()).matches() && (!del || f.delete())) n++;
+                }
+                JSObject o = new JSObject();
+                o.put("n", n);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject("Nicht möglich: " + e.getMessage());
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void pickFile(PluginCall call) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);

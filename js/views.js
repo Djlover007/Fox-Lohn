@@ -520,7 +520,7 @@ async function buildStb(y,share){
 }
 /* ---------- Sicherung ---------- */
 async function backupMake(){
-  if(!L)return;toast('Erstelle die Sicherung …',8000);
+  if(!L)return;var pw=await bkAsk(true);toast('Erstelle die Sicherung …',8000);
   try{
     var JZ=await lib('jszip.min.js','JSZip'),zip=new JZ(),meta={app:'Fox Lohn',v:1,t:Date.now(),rules:rules,set:{},arch:[]};
     ['adobe','pdfApp','autoOpen','copyDl','desktop','rem','remDay','remHour','wNum','autoUpd','delDl'].forEach(function(k){meta.set[k]=set[k];});
@@ -531,16 +531,19 @@ async function backupMake(){
     zip.file('fox-lohn.json',JSON.stringify(meta));
     var b64=await zip.generateAsync({type:'base64',compression:'DEFLATE'}),d=new Date(),vr=await verifyZip(b64);
     if(!vr.ok){verifyReport(vr);return;}
+    var enc=await bkEncrypt(b64,pw);if(await bkDecrypt(enc,pw)!==b64)throw new Error('Verschlüsseln fehlgeschlagen');
     extOut=true;
-    var res=await L.exportFile({name:'Fox Lohn Sicherung '+d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'.zip',data:b64,mime:'application/zip',share:true,toDl:true});
+    var res=await L.exportFile({name:'Fox Lohn Sicherung '+d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+' mit Passwort.foxlohn',data:enc,mime:'application/octet-stream',share:true,toDl:true});
     setTimeout(function(){extOut=false;},3000);
     toast('✓ Sicherung geprüft ('+vr.good+' Dateien lesbar) und gespeichert unter '+res.dl+' – am besten noch woanders hin senden (z. B. Mail, Google Drive).',8000);
+    setTimeout(function(){if(!$('#sheet').classList.contains('open'))bkOldAsk();},1500);
   }catch(x){toast('Sicherung fehlgeschlagen: '+errText(x).slice(0,140),6000);}
 }
 async function backupLoad(){
   if(!L)return;extOut=true;
   try{
-    var p=await L.pickFile({mime:'application/zip'});if(!p||!p.data)return;
+    var p=await L.pickFile({mime:'*/*'});if(!p||!p.data)return;
+    p.data=await bkOpen(p.data);
     toast('Spiele die Sicherung ein …',8000);
     var JZ=await lib('jszip.min.js','JSZip'),zip=await JZ.loadAsync(p.data,{base64:true}),jf=zip.file('fox-lohn.json');
     if(!jf){toast('Das ist keine Fox-Lohn-Sicherung.');return;}
@@ -593,7 +596,7 @@ async function settingsSheet(){
     '<div class="srow"><small>So kommt es auf den Startbildschirm: lange auf eine freie Stelle drücken › <b>Widgets</b> › <b>Fox Lohn</b> auswählen und hinziehen.</small></div>'+
     '<div class="srow line"><div><b>Inflation je Jahr</b><br><small>Für den Reallohn-Vergleich (amtliche Werte, anpassbar)</small></div><button class="btn sm" data-act="infset">Ansehen</button></div>'+
     '<p class="lbl" style="margin:10px 2px 0">Sicherung</p>'+
-    '<div class="srow"><small>Alle Abrechnungen, Werte und Einstellungen in einer ZIP-Datei – z. B. für ein neues Handy. Passwörter und PDF-Kennwort sind nicht enthalten.</small>'+
+    '<div class="srow"><small>Alle Abrechnungen, Werte und Einstellungen in einer Datei, geschützt mit deinem Passwort – z. B. für ein neues Handy. Anmeldedaten und PDF-Kennwort sind nicht enthalten.</small>'+
     '<div class="row" style="flex-wrap:wrap"><button class="btn sm pri" data-act="bkmake">'+ic('down')+'Sicherung erstellen</button><button class="btn sm" data-act="bkload">'+ic('up')+'Einspielen</button><button class="btn sm" data-act="bkcheck">'+ic('check')+'Prüfen</button></div></div>'+
     '<div class="srow"><b>Deine Daten</b><small>Abrechnungen bleiben nur auf deinem Handy. Anmeldedaten und PDF-Kennwort liegen verschlüsselt im Android-Schlüsselspeicher und werden nur auf der Seite deines Lohnportals eingesetzt. Es wird nichts an Fox Lohn oder Dritte geschickt.</small></div>'+
     (arch.length?'<button class="btn wide" data-act="wipe" style="color:var(--bad)">'+ic('trash')+'Ganzes Archiv löschen</button>':'')+
